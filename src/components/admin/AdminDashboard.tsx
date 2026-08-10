@@ -65,6 +65,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   ).length;
 
   const pendingRenewalsCount = renewals.filter((r) => r.status === 'Pending').length;
+  const pendingRegistrationsCount = customers.filter((c) => c.status === 'Pending').length;
 
   // Expiring soon (within 7 days)
   const nowMs = Date.now();
@@ -136,6 +137,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       color: 'from-amber-500 to-orange-600',
       tab: 'customers',
       filter: 'pending_balance',
+    },
+    {
+      id: 'pending-registrations',
+      title: 'Pending Registrations',
+      value: pendingRegistrationsCount,
+      subtitle: 'New connection requests',
+      icon: Clock,
+      color: 'from-amber-500 to-amber-600',
+      tab: 'customers',
+      filter: 'Pending',
     },
     {
       id: 'active-complaints',
@@ -215,7 +226,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Top Welcome Banner */}
+      {/* Pending Connection Approval Alert Banner */}
+      {pendingRegistrationsCount > 0 && (
+        <div className="p-4 rounded-3xl bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm animate-in fade-in duration-200">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+              <Clock className="w-6 h-6 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+                  {pendingRegistrationsCount} New Connection Registration {pendingRegistrationsCount === 1 ? 'Request' : 'Requests'}
+                </h4>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                  ACTION REQUIRED
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                New applicants have registered connection details and are waiting for your approval before joining the active customer list.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('customers', 'Pending')}
+            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-extrabold text-xs shadow-md shadow-amber-500/20 shrink-0 transition-all flex items-center space-x-1.5"
+          >
+            <span>Approve Requests</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-white/20 text-[10px] font-bold">{pendingRegistrationsCount}</span>
+          </button>
+        </div>
+      )}
       <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-gradient-to-r from-slate-900 via-sky-950 to-blue-950 border border-slate-800 text-white shadow-xl relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="relative z-10">
           <div className="inline-flex items-center space-x-2 px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-300 text-[11px] font-bold mb-2">

@@ -112,7 +112,7 @@ export function generateInvoicePDF(payment: Payment, customer?: Customer) {
   });
   doc.text(dateStr, 18, y);
   doc.text(payment.paymentMethod, 68, y);
-  doc.text(payment.razorpayPaymentId || 'CASH/DIRECT', 118, y);
+  doc.text(payment.transactionRef || payment.collectedBy || 'CASH/DIRECT', 118, y);
 
   // Status Badge
   if (payment.paymentStatus === 'Success') {

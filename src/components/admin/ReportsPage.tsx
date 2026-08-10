@@ -198,7 +198,7 @@ export const ReportsPage: React.FC = () => {
             </div>
 
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
-              * Audit figures updated continuously from local store & Razorpay gateway webhooks.
+              * Audit figures updated continuously from local store & manual collection logs.
             </div>
           </div>
         </div>

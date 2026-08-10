@@ -7,7 +7,6 @@ import {
   NotificationItem,
   RenewalRequest,
   AuditLog,
-  RazorpaySettings,
   UserRole
 } from '../types';
 import {
@@ -30,7 +29,6 @@ const STORAGE_KEYS = {
   NOTIFICATIONS: 'srcablevision_notifications',
   RENEWALS: 'srcablevision_renewals',
   AUDIT_LOGS: 'srcablevision_audit_logs',
-  RAZORPAY_SETTINGS: 'srcablevision_razorpay_settings',
   CURRENT_USER: 'srcablevision_current_user',
   THEME: 'srcablevision_theme',
 };
@@ -46,6 +44,12 @@ export function subscribeToStore(listener: Listener) {
 
 function notifyStoreChange() {
   listeners.forEach((listener) => listener());
+}
+
+let globalSeq = 0;
+function uniqueId(prefix: string): string {
+  globalSeq = (globalSeq + 1) % 10000;
+  return `${prefix}-${Date.now()}-${globalSeq}-${Math.random().toString(36).substring(2, 7)}`;
 }
 
 // Helper to get from storage or seed
@@ -97,14 +101,6 @@ export function initStorage() {
   if (!localStorage.getItem(STORAGE_KEYS.AUDIT_LOGS)) {
     setItem(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
   }
-  if (!localStorage.getItem(STORAGE_KEYS.RAZORPAY_SETTINGS)) {
-    setItem(STORAGE_KEYS.RAZORPAY_SETTINGS, {
-      keyId: 'rzp_test_SRCableVision2026',
-      keySecret: 'rzp_secret_srcablevision_key',
-      isTestMode: true,
-      autoActivatePlan: true,
-    } as RazorpaySettings);
-  }
 }
 
 // Data Accessors
@@ -138,7 +134,7 @@ export const Storage = {
     const now = new Date().toISOString();
     const newCustomer: Customer = {
       ...newCustData,
-      id: 'cust-' + Date.now(),
+      id: uniqueId('cust'),
       createdAt: now,
       updatedAt: now,
     };
@@ -175,8 +171,8 @@ export const Storage = {
   },
   deleteCustomer: (id: string) => {
     const customers = Storage.getCustomers();
-    const target = customers.find((c) => c.id === id);
-    const nextCustomers = customers.filter((c) => c.id !== id);
+    const target = customers.find((c) => c.id === id || c.customerId === id);
+    const nextCustomers = customers.filter((c) => c.id !== id && c.customerId !== id);
     setItem(STORAGE_KEYS.CUSTOMERS, nextCustomers);
     if (target) {
       Storage.addAuditLog('Customer Deleted', `Deleted customer ${target.fullName} (${target.customerId})`);
@@ -192,7 +188,7 @@ export const Storage = {
     const plans = Storage.getPlans();
     const newPlan: Plan = {
       ...planData,
-      id: 'plan-' + Date.now(),
+      id: uniqueId('plan'),
     };
     setItem(STORAGE_KEYS.PLANS, [...plans, newPlan]);
     Storage.addAuditLog('Plan Added', `Added new plan "${newPlan.name}" (₹${newPlan.price})`);
@@ -234,7 +230,7 @@ export const Storage = {
     
     const newPayment: Payment = {
       ...payData,
-      id: 'pay-' + Date.now(),
+      id: uniqueId('pay'),
       invoiceNo,
       paidAt: now.toISOString(),
     };
@@ -295,11 +291,11 @@ export const Storage = {
 
     const newComplaint: Complaint = {
       ...cData,
-      id: 'cmp-' + Date.now(),
+      id: uniqueId('cmp'),
       ticketNo,
       timeline: [
         {
-          id: 'tl-' + Date.now(),
+          id: uniqueId('tl'),
           action: 'Complaint Raised',
           author: cData.customerName,
           timestamp: now,
@@ -334,7 +330,7 @@ export const Storage = {
         const newTimeline = [...c.timeline];
         if (updates.status && updates.status !== c.status) {
           newTimeline.push({
-            id: 'tl-' + Date.now(),
+            id: uniqueId('tl'),
             action: `Status changed to ${updates.status}`,
             author,
             timestamp: now,
@@ -342,7 +338,7 @@ export const Storage = {
           });
         } else if (note) {
           newTimeline.push({
-            id: 'tl-' + Date.now(),
+            id: uniqueId('tl'),
             action: 'Updated',
             author,
             timestamp: now,
@@ -381,12 +377,32 @@ export const Storage = {
   },
 
   // Notifications
-  getNotifications: (): NotificationItem[] => getItem(STORAGE_KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS),
+  getNotifications: (): NotificationItem[] => {
+    const list: NotificationItem[] = getItem(STORAGE_KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
+    const seen = new Set<string>();
+    let modified = false;
+
+    const sanitized = list.map((n, idx) => {
+      if (!n.id || seen.has(n.id)) {
+        modified = true;
+        const freshId = `notif-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`;
+        seen.add(freshId);
+        return { ...n, id: freshId };
+      }
+      seen.add(n.id);
+      return n;
+    });
+
+    if (modified) {
+      setItem(STORAGE_KEYS.NOTIFICATIONS, sanitized);
+    }
+    return sanitized;
+  },
   addNotification: (notifData: Omit<NotificationItem, 'id' | 'createdAt'>): NotificationItem => {
     const notifications = Storage.getNotifications();
     const newNotif: NotificationItem = {
       ...notifData,
-      id: 'notif-' + Date.now(),
+      id: uniqueId('notif'),
       createdAt: new Date().toISOString(),
     };
     setItem(STORAGE_KEYS.NOTIFICATIONS, [newNotif, ...notifications]);
@@ -425,7 +441,7 @@ export const Storage = {
     const renewals = Storage.getRenewals();
     const newRen: RenewalRequest = {
       ...data,
-      id: 'ren-' + Date.now(),
+      id: uniqueId('ren'),
       status: 'Pending',
       requestedAt: new Date().toISOString(),
     };
@@ -473,27 +489,12 @@ export const Storage = {
     }
   },
 
-  // Razorpay Settings
-  getRazorpaySettings: (): RazorpaySettings => getItem(STORAGE_KEYS.RAZORPAY_SETTINGS, {
-    keyId: 'rzp_test_SRCableVision2026',
-    keySecret: 'rzp_secret_srcablevision_key',
-    isTestMode: true,
-    autoActivatePlan: true,
-  }),
-  updateRazorpaySettings: (settings: Partial<RazorpaySettings>) => {
-    const current = Storage.getRazorpaySettings();
-    const updated = { ...current, ...settings };
-    setItem(STORAGE_KEYS.RAZORPAY_SETTINGS, updated);
-    Storage.addAuditLog('Razorpay Settings Updated', 'Updated Razorpay Key ID / Mode settings.');
-    return updated;
-  },
-
   // Audit Logs
   getAuditLogs: (): AuditLog[] => getItem(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS),
   addAuditLog: (action: string, details: string, actor: string = 'System / Admin', role: UserRole = 'admin') => {
     const logs = Storage.getAuditLogs();
     const newLog: AuditLog = {
-      id: 'log-' + Date.now(),
+      id: uniqueId('log'),
       actor,
       role,
       action,

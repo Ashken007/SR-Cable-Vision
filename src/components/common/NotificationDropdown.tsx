@@ -93,9 +93,9 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({ role
                   No notifications yet.
                 </div>
               ) : (
-                userNotifications.map((notif) => (
+                userNotifications.map((notif, idx) => (
                   <div
-                    key={notif.id}
+                    key={`${notif.id}-${idx}`}
                     onClick={() => {
                       Storage.markNotificationAsRead(notif.id);
                       if (notif.link && onNavigate) {

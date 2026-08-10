@@ -23,7 +23,7 @@ interface PaymentsModulePageProps {
 
 export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialFilter }) => {
   const [payments, setPayments] = useState<Payment[]>(() => Storage.getPayments());
-  const [activeTab, setActiveTab] = useState<'records' | 'manual' | 'razorpay'>(
+  const [activeTab, setActiveTab] = useState<'records' | 'manual' | 'gateway'>(
     initialFilter === 'collect' ? 'manual' : 'records'
   );
 
@@ -39,13 +39,6 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
   const [manualMethod, setManualMethod] = useState<PaymentMethod>('Cash (Technician)');
   const [collectorName, setCollectorName] = useState('Technician Murugan');
   const [manualSuccessMsg, setManualSuccessMsg] = useState('');
-
-  // Razorpay Settings State
-  const rzpSettings = Storage.getRazorpaySettings();
-  const [keyId, setKeyId] = useState(rzpSettings.keyId);
-  const [keySecret, setKeySecret] = useState(rzpSettings.keySecret);
-  const [isTestMode, setIsTestMode] = useState(rzpSettings.isTestMode);
-  const [rzpSaveMsg, setRzpSaveMsg] = useState('');
 
   const refreshData = () => {
     setPayments(Storage.getPayments());
@@ -80,13 +73,6 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
     }, 1500);
   };
 
-  const handleSaveRazorpaySettings = (e: React.FormEvent) => {
-    e.preventDefault();
-    Storage.updateRazorpaySettings({ keyId, keySecret, isTestMode });
-    setRzpSaveMsg('Razorpay configuration saved successfully.');
-    setTimeout(() => setRzpSaveMsg(''), 2000);
-  };
-
   const filteredPayments = payments.filter((p) => {
     const term = searchTerm.toLowerCase();
     const matchesSearch =
@@ -94,7 +80,7 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
       p.customerName.toLowerCase().includes(term) ||
       p.stbId.toLowerCase().includes(term) ||
       p.planName.toLowerCase().includes(term) ||
-      (p.razorpayPaymentId && p.razorpayPaymentId.toLowerCase().includes(term));
+      (p.transactionRef && p.transactionRef.toLowerCase().includes(term));
 
     const matchesStatus = selectedStatus === 'all' || p.paymentStatus.toLowerCase() === selectedStatus.toLowerCase();
     return matchesSearch && matchesStatus;
@@ -110,7 +96,7 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
             <h3 className="font-black text-lg text-slate-900 dark:text-white">Revenue & Billing Payments</h3>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Razorpay gateway integration, manual cash collections, and tax invoice generation
+            Manual cash collections, billing records, and tax invoice generation
           </p>
         </div>
 
@@ -139,14 +125,14 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('razorpay')}
+            onClick={() => setActiveTab('gateway')}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-              activeTab === 'razorpay'
+              activeTab === 'gateway'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
-            Razorpay Keys
+            Gateway Status
           </button>
         </div>
       </div>
@@ -159,7 +145,7 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
               <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search Invoice No, Customer Name, STB ID, Razorpay ID..."
+                placeholder="Search Invoice No, Customer Name, STB ID, Transaction Ref..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
@@ -216,7 +202,7 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
                         <td className="py-3.5 px-4">
                           <div className="font-bold text-slate-800 dark:text-slate-200">{pay.paymentMethod}</div>
                           <div className="text-[10px] text-slate-400 font-mono truncate max-w-[120px]">
-                            {pay.razorpayPaymentId || pay.collectedBy || 'Direct'}
+                            {pay.transactionRef || pay.collectedBy || 'Direct'}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-slate-500 font-mono text-[11px]">
@@ -378,74 +364,25 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
         </div>
       )}
 
-      {/* TAB 3: RAZORPAY GATEWAY KEYS CONFIGURATION */}
-      {activeTab === 'razorpay' && (
+      {/* TAB 3: GATEWAY STATUS */}
+      {activeTab === 'gateway' && (
         <div className="max-w-xl mx-auto bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
           <div className="flex items-center space-x-3 mb-4">
-            <div className="p-3 rounded-2xl bg-sky-500/10 text-sky-500 border border-sky-500/20">
-              <Key className="w-6 h-6" />
+            <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
+              <Clock className="w-6 h-6" />
             </div>
             <div>
-              <h4 className="font-extrabold text-base text-slate-900 dark:text-white">Razorpay Payment Gateway Config</h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Environment keys & mode toggles</p>
+              <h4 className="font-extrabold text-base text-slate-900 dark:text-white">Payment Gateway Status</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Online payment processing configuration</p>
             </div>
           </div>
 
-          {rzpSaveMsg && (
-            <div className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold text-center">
-              {rzpSaveMsg}
-            </div>
-          )}
-
-          <form onSubmit={handleSaveRazorpaySettings} className="space-y-4">
-            <div>
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                Razorpay Key ID
-              </label>
-              <input
-                type="text"
-                required
-                value={keyId}
-                onChange={(e) => setKeyId(e.target.value)}
-                placeholder="rzp_test_..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-sky-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                Razorpay Key Secret
-              </label>
-              <input
-                type="password"
-                required
-                value={keySecret}
-                onChange={(e) => setKeySecret(e.target.value)}
-                placeholder="••••••••••••••••"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-sky-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <span className="font-bold text-xs text-slate-900 dark:text-white block">Test Sandbox Mode</span>
-                <span className="text-[10px] text-slate-500">Enable Razorpay Test Mode transactions</span>
-              </div>
-              <input
-                type="checkbox"
-                checked={isTestMode}
-                onChange={(e) => setIsTestMode(e.target.checked)}
-                className="w-5 h-5 rounded text-sky-500 focus:ring-sky-500 cursor-pointer"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs shadow-md"
-            >
-              Save Gateway Configuration
-            </button>
-          </form>
+          <div className="p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 space-y-2">
+            <h5 className="font-extrabold text-sm">Payment Gateway Integration Pending</h5>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Online payment gateway integration has been disabled or is pending setup. All current subscription renewals and new registrations can be recorded manually via the <strong>+ Manual Collection</strong> tab or collected directly by technicians.
+            </p>
+          </div>
         </div>
       )}
     </div>

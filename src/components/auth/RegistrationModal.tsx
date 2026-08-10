@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { X, Check, CreditCard, ShieldCheck, Upload, ArrowRight, ArrowLeft, Tv, Wifi } from 'lucide-react';
+import { X, Check, CreditCard, ShieldCheck, Upload, ArrowRight, ArrowLeft, Tv, Wifi, Clock } from 'lucide-react';
 import { Storage } from '../../lib/storage';
 import { ConnectionType, Plan, Customer } from '../../types';
-import { openRazorpayCheckout } from '../../services/razorpay';
 import { generateInvoicePDF } from '../../services/pdfGenerator';
 
 interface RegistrationModalProps {
@@ -34,7 +33,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
   const [errorMsg, setErrorMsg] = useState('');
 
+  const [submittedData, setSubmittedData] = useState<{ customerId: string; stbId: string; planName: string; price: number } | null>(null);
+
   if (!isOpen) return null;
+
+  const handleClose = () => {
+    setSubmittedData(null);
+    setStep(1);
+    onClose();
+  };
 
   const plans = Storage.getPlans().filter(
     (p) => p.status === 'Active' && (p.connectionType === connectionType || connectionType === 'Combo (Cable + Broadband)')
@@ -88,87 +95,56 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     const customerId = `SRCV-2026-${randNum}`;
     const stbId = `STB-${Math.floor(900000 + Math.random() * 900000)}`;
 
-    // Launch Official Razorpay Checkout
-    openRazorpayCheckout({
-      amount: plan.price,
+    const startDate = new Date().toISOString().split('T')[0];
+    const expiryDateObj = new Date();
+    expiryDateObj.setMonth(expiryDateObj.getMonth() + plan.validityMonths);
+    const expiryDate = expiryDateObj.toISOString().split('T')[0];
+
+    // Create Customer Record in Storage with PENDING status awaiting Admin approval
+    const createdCustomer = Storage.addCustomer({
+      customerId,
+      stbId,
+      fullName,
+      email,
+      mobile,
+      address,
+      area,
+      pincode,
+      installationAddress: installationAddress || `${address}, ${area}, Chennai`,
+      govIdType,
+      govIdUrl: govIdFile || undefined,
+      connectionType,
       planId: plan.id,
       planName: plan.name,
+      planPrice: plan.price,
+      planValidityMonths: plan.validityMonths,
+      planStartDate: startDate,
+      planExpiryDate: expiryDate,
+      status: 'Pending', // PENDING ADMIN APPROVAL
+      outstandingBalance: plan.price,
+      password: password || 'customer123',
+    });
+
+    // Send direct notification to Admin for new connection approval
+    Storage.addNotification({
+      targetRole: 'admin',
+      title: 'New Connection Approval Request',
+      message: `New registration from ${fullName} (${mobile}) for ${connectionType} - ${plan.name} in ${area}. Pending Admin Approval.`,
+      type: 'Customer Registered',
+      isRead: false,
+      link: '/admin/customers',
+    });
+
+    Storage.addAuditLog(
+      'Connection Request Registered',
+      `New connection request submitted by ${fullName} (${customerId}) for ${area}. Awaiting Admin Approval.`
+    );
+
+    setSubmittedData({
       customerId,
-      customerName: fullName,
-      customerEmail: email,
-      customerPhone: mobile,
-      name: 'SR CABLE VISION',
-      description: `New Registration - ${plan.name}`,
-      prefill: {
-        name: fullName,
-        email,
-        contact: mobile,
-      },
-      onSuccess: (response) => {
-        // Payment Succeeded and Verified Server-side!
-        const startDate = new Date().toISOString().split('T')[0];
-        const expiryDateObj = new Date();
-        expiryDateObj.setMonth(expiryDateObj.getMonth() + plan.validityMonths);
-        const expiryDate = expiryDateObj.toISOString().split('T')[0];
-
-        // Create Customer Record in Storage / Supabase
-        const createdCustomer = Storage.addCustomer({
-          customerId,
-          stbId,
-          fullName,
-          email,
-          mobile,
-          address,
-          area,
-          pincode,
-          installationAddress: installationAddress || `${address}, ${area}, Chennai`,
-          govIdType,
-          govIdUrl: govIdFile || undefined,
-          connectionType,
-          planId: plan.id,
-          planName: plan.name,
-          planPrice: plan.price,
-          planValidityMonths: plan.validityMonths,
-          planStartDate: startDate,
-          planExpiryDate: expiryDate,
-          status: 'Active',
-          outstandingBalance: 0,
-          password: password || 'customer123',
-        });
-
-        // Record Payment in Storage / Supabase
-        const payment = Storage.addPayment({
-          customerId: createdCustomer.id,
-          customerName: createdCustomer.fullName,
-          stbId: createdCustomer.stbId,
-          planId: plan.id,
-          planName: plan.name,
-          amount: plan.price,
-          paymentMethod: 'Razorpay Online',
-          paymentStatus: 'Success',
-          razorpayPaymentId: response.razorpay_payment_id,
-          razorpayOrderId: response.razorpay_order_id,
-          razorpaySignature: response.razorpay_signature,
-        });
-
-        // Generate Invoice PDF
-        try {
-          generateInvoicePDF(payment, createdCustomer);
-        } catch (err) {
-          console.error('Invoice PDF generation err:', err);
-        }
-
-        onClose();
-        onSuccessLogin(createdCustomer);
-      },
-      onFailure: (error) => {
-        setErrorMsg(error.message || 'Payment failed. Registration was not completed.');
-      },
-      modal: {
-        ondismiss: () => {
-          setErrorMsg('Payment window closed. Registration not completed.');
-        },
-      },
+      stbId,
+      planName: plan.name,
+      price: plan.price,
     });
   };
 
@@ -181,24 +157,90 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             <div className="inline-flex items-center space-x-2 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold tracking-wider uppercase mb-1">
               <span>SR Cable Vision</span>
               <span>•</span>
-              <span>Step {step} of 3</span>
+              <span>{submittedData ? 'Application Sent' : `Step ${step} of 3`}</span>
             </div>
-            <h3 className="font-extrabold text-xl leading-tight">New Customer Registration</h3>
+            <h3 className="font-extrabold text-xl leading-tight">
+              {submittedData ? 'Registration Submitted for Approval' : 'New Customer Registration'}
+            </h3>
             <p className="text-xs text-sky-100 mt-1">
-              Get Instant Connection Setup with Cable TV & Broadband Fiber
+              {submittedData ? 'Request sent to SR Cable Vision Admin Desk' : 'Get Instant Connection Setup with Cable TV & Broadband Fiber'}
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Steps Progress Indicator */}
-        <div className="px-6 py-3 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs font-semibold">
+        {submittedData ? (
+          <div className="p-8 space-y-6 text-center">
+            <div className="w-16 h-16 rounded-3xl bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/10">
+              <Clock className="w-8 h-8 animate-pulse" />
+            </div>
+
+            <div className="space-y-2 max-w-md mx-auto">
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-extrabold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                <Clock className="w-3.5 h-3.5 mr-1.5" /> PENDING ADMIN APPROVAL
+              </span>
+              <h4 className="text-xl font-black text-slate-900 dark:text-white">
+                New Connection Request Sent!
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                Thank you, <strong>{fullName}</strong>. A new connection registration request has been submitted to the SR Cable Vision administrator.
+              </p>
+            </div>
+
+            {/* Registration Application Summary Box */}
+            <div className="max-w-md mx-auto p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-left text-xs space-y-2.5 font-sans">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Customer ID:</span>
+                <span className="font-mono text-sky-600 dark:text-sky-400 font-bold">{submittedData.customerId}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">STB ID:</span>
+                <span className="font-mono text-amber-600 dark:text-amber-400 font-bold">{submittedData.stbId}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Mobile Number:</span>
+                <span className="font-mono text-slate-800 dark:text-slate-200 font-bold">+91 {mobile}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Area Zone:</span>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">{area}</span>
+              </div>
+              <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between items-center font-bold">
+                <span className="text-slate-700 dark:text-slate-300">Requested Plan:</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-extrabold">{submittedData.planName} (₹{submittedData.price})</span>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 text-xs text-left flex items-start space-x-3 max-w-md mx-auto">
+              <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-blue-500" />
+              <div className="space-y-1">
+                <p className="font-bold">What happens next?</p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  1. The Admin will review and approve your connection details.<br />
+                  2. A local field technician will be assigned to install your Set-Top Box / Broadband Fiber.<br />
+                  3. Upon approval, your account will be activated and added to the active subscriber directory.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleClose}
+              className="px-8 py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs shadow-lg shadow-sky-500/25 transition-all"
+            >
+              Done / Close Window
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Steps Progress Indicator */}
+            <div className="px-6 py-3 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs font-semibold">
           <div className={`flex items-center space-x-2 ${step >= 1 ? 'text-sky-600 dark:text-sky-400 font-bold' : 'text-slate-400'}`}>
             <span className="w-5 h-5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[10px]">1</span>
             <span>Personal Details</span>
@@ -496,10 +538,21 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   <span className="font-mono text-amber-400 font-bold">STB-AUTO</span>
                 </div>
                 <div className="border-t border-slate-800 pt-2 flex justify-between items-center font-bold text-sm">
-                  <span>Payable via Razorpay:</span>
+                  <span>Subscription Amount:</span>
                   <span className="text-emerald-400 font-extrabold">
                     ₹{(Storage.getPlanById(selectedPlanId) || availablePlans[0])?.price || 350}
                   </span>
+                </div>
+              </div>
+
+              {/* Placeholder Message */}
+              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-start space-x-2.5 text-xs">
+                <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold text-xs">Payment Gateway Integration Pending</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    Registration will be processed and activated. Collection will be handled by local technician.
+                  </p>
                 </div>
               </div>
 
@@ -517,14 +570,16 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   onClick={handleProceedToPayment}
                   className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-extrabold text-xs shadow-lg shadow-emerald-500/25 flex items-center space-x-2 transition-all"
                 >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Pay with Razorpay & Activate</span>
+                  <Check className="w-4 h-4" />
+                  <span>Submit for Admin Approval</span>
                 </button>
               </div>
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </>
+    )}
+  </div>
+</div>
   );
 };

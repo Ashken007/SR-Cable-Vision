@@ -78,6 +78,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onLogin }) =
       return;
     }
 
+    if (customer.status === 'Pending') {
+      setErrorMsg(`Your new connection request (${customer.customerId}) is PENDING ADMIN APPROVAL. SR Cable Vision Admin will activate your line shortly upon review.`);
+      return;
+    }
+
     setSelectedCustomer(customer);
 
     if (customer.password && customer.password !== 'customer123' && customer.password.trim().length > 0) {

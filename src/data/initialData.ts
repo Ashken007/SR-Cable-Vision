@@ -270,10 +270,9 @@ export const INITIAL_PAYMENTS: Payment[] = [
     planId: 'plan-2',
     planName: 'Gold Cable + 100Mbps Fiber Combo',
     amount: 699,
-    paymentMethod: 'Razorpay',
+    paymentMethod: 'Online Gateway',
     paymentStatus: 'Success',
-    razorpayPaymentId: 'pay_PZ8920193847',
-    razorpayOrderId: 'order_PZ8920193800',
+    transactionRef: 'TXN-8920193847',
     paidAt: '2026-07-01T08:00:00Z',
   },
   {
@@ -287,7 +286,7 @@ export const INITIAL_PAYMENTS: Payment[] = [
     amount: 350,
     paymentMethod: 'UPI',
     paymentStatus: 'Success',
-    razorpayPaymentId: 'pay_PZ7839102934',
+    transactionRef: 'TXN-7839102934',
     paidAt: '2026-06-28T09:15:00Z',
   },
   {
@@ -301,7 +300,7 @@ export const INITIAL_PAYMENTS: Payment[] = [
     amount: 999,
     paymentMethod: 'Card',
     paymentStatus: 'Success',
-    razorpayPaymentId: 'pay_PZ9918273645',
+    transactionRef: 'TXN-9918273645',
     paidAt: '2026-07-15T12:00:00Z',
   },
   {
@@ -329,7 +328,7 @@ export const INITIAL_PAYMENTS: Payment[] = [
     amount: 699,
     paymentMethod: 'NetBanking',
     paymentStatus: 'Success',
-    razorpayPaymentId: 'pay_PZ1029384756',
+    transactionRef: 'TXN-1029384756',
     paidAt: '2026-07-20T11:30:00Z',
   },
 ];

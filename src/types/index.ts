@@ -47,7 +47,7 @@ export interface Plan {
   popular?: boolean;
 }
 
-export type PaymentMethod = 'Razorpay' | 'Razorpay Online' | 'UPI' | 'Card' | 'NetBanking' | 'Wallet' | 'Cash (Technician)' | 'Cheque';
+export type PaymentMethod = 'Online Gateway' | 'UPI' | 'Card' | 'NetBanking' | 'Wallet' | 'Cash (Technician)' | 'Cheque' | 'Direct';
 
 export type PaymentStatus = 'Success' | 'Pending' | 'Failed' | 'Refunded';
 
@@ -62,9 +62,7 @@ export interface Payment {
   amount: number;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
-  razorpayPaymentId?: string;
-  razorpayOrderId?: string;
-  razorpaySignature?: string;
+  transactionRef?: string;
   paidAt: string;
   notes?: string;
   collectedBy?: string; // Admin or Technician name
@@ -139,13 +137,6 @@ export interface RenewalRequest {
   status: 'Pending' | 'Approved' | 'Rejected' | 'Completed';
   requestedAt: string;
   approvedAt?: string;
-}
-
-export interface RazorpaySettings {
-  keyId: string;
-  keySecret: string;
-  isTestMode: boolean;
-  autoActivatePlan: boolean;
 }
 
 export interface AuditLog {

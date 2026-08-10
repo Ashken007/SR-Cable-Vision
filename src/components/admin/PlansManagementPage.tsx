@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Tv, Plus, Edit2, Trash2, CheckCircle2, XCircle, Wifi, ShieldCheck, Zap } from 'lucide-react';
+import { Tv, Plus, Edit2, Trash2, CheckCircle2, XCircle, Wifi, ShieldCheck, Zap, AlertTriangle, X } from 'lucide-react';
 import { Storage } from '../../lib/storage';
 import { Plan } from '../../types';
 import { PlanModal } from './PlanModal';
@@ -8,6 +8,7 @@ export const PlansManagementPage: React.FC = () => {
   const [plans, setPlans] = useState<Plan[]>(() => Storage.getPlans());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
+  const [deleteTargetPlan, setDeleteTargetPlan] = useState<Plan | null>(null);
 
   const refreshData = () => {
     setPlans(Storage.getPlans());
@@ -20,10 +21,14 @@ export const PlansManagementPage: React.FC = () => {
   };
 
   const handleDeletePlan = (plan: Plan) => {
-    if (confirm(`Are you sure you want to delete plan "${plan.name}"?`)) {
-      Storage.deletePlan(plan.id);
-      refreshData();
-    }
+    setDeleteTargetPlan(plan);
+  };
+
+  const handleConfirmDeletePlan = () => {
+    if (!deleteTargetPlan) return;
+    Storage.deletePlan(deleteTargetPlan.id);
+    setDeleteTargetPlan(null);
+    refreshData();
   };
 
   return (
@@ -172,6 +177,69 @@ export const PlansManagementPage: React.FC = () => {
         onClose={() => setIsModalOpen(false)}
         onSave={() => refreshData()}
       />
+
+      {/* Delete Plan Confirmation Modal */}
+      {deleteTargetPlan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5 animate-in zoom-in-95">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="p-3 rounded-2xl bg-rose-500/10 text-rose-500 border border-rose-500/20">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Delete Subscription Package</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Remove from catalog</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetPlan(null)}
+                className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Plan Name:</span>
+                <span className="font-extrabold text-slate-900 dark:text-white">{deleteTargetPlan.name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Monthly Price:</span>
+                <span className="font-extrabold text-sky-600 dark:text-sky-400">₹{deleteTargetPlan.price}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Service Category:</span>
+                <span className="font-bold text-slate-800 dark:text-slate-200">{deleteTargetPlan.category}</span>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Are you sure you want to delete this subscription plan? Existing customers subscribed to this plan will remain intact, but new subscribers will no longer be able to select it.
+            </p>
+
+            <div className="flex items-center justify-end space-x-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetPlan(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeletePlan}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs shadow-lg shadow-rose-600/20 flex items-center space-x-1.5 transition-all"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete Plan</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

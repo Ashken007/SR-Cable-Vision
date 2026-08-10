@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   Search,
@@ -25,7 +25,10 @@ import {
   MapPin,
   Tv,
   CreditCard,
-  Calendar
+  Calendar,
+  Clock,
+  AlertTriangle,
+  X
 } from 'lucide-react';
 import { Storage } from '../../lib/storage';
 import { Customer, CustomerStatus } from '../../types';
@@ -65,6 +68,21 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
   const [smsText, setSmsText] = useState('');
   const [smsSentToast, setSmsSentToast] = useState(false);
 
+  // Delete, Approve & Reject Confirmation Dialog States
+  const [deleteTargetCustomer, setDeleteTargetCustomer] = useState<Customer | null>(null);
+  const [rejectTargetCustomer, setRejectTargetCustomer] = useState<Customer | null>(null);
+  const [approveTargetCustomer, setApproveTargetCustomer] = useState<Customer | null>(null);
+  const [approvalToast, setApprovalToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialFilter) {
+      setSelectedStatus(initialFilter);
+      if (initialFilter === 'Pending') {
+        setCurrentPage(1);
+      }
+    }
+  }, [initialFilter]);
+
   const refreshData = () => {
     setCustomers(Storage.getCustomers());
   };
@@ -82,11 +100,106 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     refreshData();
   };
 
+  const handlePromptApproveConnection = (cust: Customer) => {
+    setApproveTargetCustomer(cust);
+  };
+
+  const handleConfirmApproveConnection = (targetCust?: Customer) => {
+    const cust = targetCust || approveTargetCustomer;
+    if (!cust) return;
+
+    // Approve customer connection and activate subscription
+    Storage.updateCustomer(cust.id, {
+      status: 'Active',
+      outstandingBalance: 0,
+    });
+
+    // Add payment record for initial registration plan
+    Storage.addPayment({
+      customerId: cust.id,
+      customerName: cust.fullName,
+      stbId: cust.stbId,
+      planId: cust.planId,
+      planName: cust.planName,
+      amount: cust.planPrice,
+      paymentMethod: 'Cash (Technician)',
+      paymentStatus: 'Success',
+      collectedBy: 'Admin Approval & Activation',
+    });
+
+    // Notify customer
+    Storage.addNotification({
+      userId: cust.id,
+      targetRole: 'customer',
+      title: 'New Connection Approved! 🎉',
+      message: `Your SR Cable Vision connection request (${cust.planName}) has been APPROVED by the Admin! Your account is now active.`,
+      type: 'Renewal Approved',
+      isRead: false,
+    });
+
+    // Notify admin
+    Storage.addNotification({
+      targetRole: 'admin',
+      title: 'Connection Request Approved',
+      message: `Customer ${cust.fullName} (${cust.customerId}) connection request was approved and added to active subscribers.`,
+      type: 'Customer Registered',
+      isRead: true,
+    });
+
+    Storage.addAuditLog('Connection Approved', `Admin approved connection request for ${cust.fullName} (${cust.customerId})`);
+    
+    setApproveTargetCustomer(null);
+    setApprovalToast(`🎉 Connection Approved! Account for "${cust.fullName}" (${cust.customerId}) is now ACTIVE.`);
+    setTimeout(() => setApprovalToast(null), 4000);
+    refreshData();
+  };
+
+  const handleApproveAllPending = () => {
+    const pendingList = customers.filter((c) => c.status === 'Pending');
+    if (pendingList.length === 0) return;
+
+    pendingList.forEach((cust) => {
+      handleConfirmApproveConnection(cust);
+    });
+    setApprovalToast(`🎉 All ${pendingList.length} pending connection requests approved & activated!`);
+    setTimeout(() => setApprovalToast(null), 4000);
+  };
+
+  const handlePromptRejectConnection = (cust: Customer) => {
+    setRejectTargetCustomer(cust);
+  };
+
+  const handleConfirmRejectConnection = () => {
+    if (!rejectTargetCustomer) return;
+    const cust = rejectTargetCustomer;
+
+    Storage.updateCustomer(cust.id, {
+      status: 'Inactive',
+    });
+
+    Storage.addNotification({
+      userId: cust.id,
+      targetRole: 'customer',
+      title: 'Connection Request Update',
+      message: `Your new connection registration request was not approved. Please contact SR Cable Vision local office.`,
+      type: 'System Alert',
+      isRead: false,
+    });
+
+    Storage.addAuditLog('Connection Rejected', `Admin rejected connection request for ${cust.fullName} (${cust.customerId})`);
+    setRejectTargetCustomer(null);
+    refreshData();
+  };
+
   const handleDeleteCustomer = (cust: Customer) => {
-    if (confirm(`Are you sure you want to permanently delete customer "${cust.fullName}" (${cust.customerId})?`)) {
-      Storage.deleteCustomer(cust.id);
-      refreshData();
-    }
+    setDeleteTargetCustomer(cust);
+  };
+
+  const handleConfirmDeleteCustomer = () => {
+    if (!deleteTargetCustomer) return;
+    Storage.deleteCustomer(deleteTargetCustomer.id);
+    setDeleteTargetCustomer(null);
+    refreshData();
   };
 
   const handleSendSms = (e: React.FormEvent) => {
@@ -177,9 +290,81 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
 
   const plansList = Storage.getPlans();
   const areaList = Array.from(new Set(customers.map((c) => c.area)));
+  const pendingRequestsCount = customers.filter((c) => c.status === 'Pending').length;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
+      {/* Approval Success Toast */}
+      {approvalToast && (
+        <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-900 dark:text-emerald-200 flex items-center justify-between shadow-md animate-in slide-in-from-top-2 duration-200">
+          <div className="flex items-center space-x-3">
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+            <p className="text-xs font-bold">{approvalToast}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setApprovalToast(null)}
+            className="p-1 rounded-lg hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Pending Connection Registration Requests Banner */}
+      {pendingRequestsCount > 0 && (
+        <div className="p-4 rounded-3xl bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm animate-in fade-in duration-200">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+              <Clock className="w-6 h-6 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+                  {pendingRequestsCount} New Connection Registration {pendingRequestsCount === 1 ? 'Request' : 'Requests'}
+                </h4>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                  ACTION REQUIRED
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                New applicants have registered connection details and are waiting for your approval before joining the active customer list.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center space-x-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedStatus('Pending');
+                setCurrentPage(1);
+                const firstPending = customers.find((c) => c.status === 'Pending');
+                if (firstPending) {
+                  handlePromptApproveConnection(firstPending);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-extrabold text-xs shadow-md shadow-amber-500/20 transition-all flex items-center space-x-1.5"
+            >
+              <span>Approve Requests</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-white/20 text-[10px] font-bold">{pendingRequestsCount}</span>
+            </button>
+            {pendingRequestsCount > 1 && (
+              <button
+                type="button"
+                onClick={handleApproveAllPending}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-md shadow-emerald-600/20 transition-all flex items-center space-x-1"
+                title="Approve all pending connection requests at once"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Approve All</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Top Header & Actions Bar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
         <div>
@@ -306,6 +491,7 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
             className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
           >
             <option value="all">All Statuses</option>
+            <option value="Pending">Pending Approval ({customers.filter((c) => c.status === 'Pending').length})</option>
             <option value="Active">Active Only</option>
             <option value="Inactive">Inactive Only</option>
             <option value="Expired">Expired Only</option>
@@ -397,13 +583,15 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
                             cust.status === 'Active'
                               ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                              : cust.status === 'Pending'
+                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
                               : cust.status === 'Expired'
                               ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                               : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
                           }`}
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${cust.status === 'Active' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                          {cust.status}
+                          <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${cust.status === 'Active' ? 'bg-emerald-400' : cust.status === 'Pending' ? 'bg-amber-400 animate-ping' : 'bg-rose-400'}`} />
+                          {cust.status === 'Pending' ? 'Pending Approval' : cust.status}
                         </span>
                       </td>
 
@@ -417,80 +605,103 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
 
                       {/* Action Menu */}
                       <td className="py-3.5 px-4 text-center">
-                        <div className="flex items-center justify-center space-x-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenModal('edit', cust)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Edit Customer"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                        {cust.status === 'Pending' ? (
+                          <div className="flex items-center justify-center space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handlePromptApproveConnection(cust)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[10px] shadow-sm flex items-center space-x-1 transition-all"
+                              title="Approve and activate connection"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Approve</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePromptRejectConnection(cust)}
+                              className="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-white font-extrabold text-[10px] shadow-sm flex items-center space-x-1 transition-all"
+                              title="Reject request"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Reject</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-center space-x-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenModal('edit', cust)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              title="Edit Customer"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleOpenModal('transfer', cust)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-purple-600 dark:hover:text-purple-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Transfer Area"
-                          >
-                            <ArrowRightLeft className="w-3.5 h-3.5" />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenModal('transfer', cust)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-purple-600 dark:hover:text-purple-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              title="Transfer Area"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5" />
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleOpenModal('reset', cust)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Reset Password"
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenModal('reset', cust)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              title="Reset Password"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDrawerCustomer(cust);
-                              setActiveDrawer('payment');
-                            }}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Payment History"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDrawerCustomer(cust);
+                                setActiveDrawer('payment');
+                              }}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              title="Payment History"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDrawerCustomer(cust);
-                              setActiveDrawer('sms');
-                            }}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Send SMS/Notice"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDrawerCustomer(cust);
+                                setActiveDrawer('sms');
+                              }}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              title="Send SMS/Notice"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStatus(cust)}
-                            className={`p-1.5 rounded-lg transition-colors ${
-                              cust.status === 'Active'
-                                ? 'text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30'
-                                : 'text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                            }`}
-                            title={cust.status === 'Active' ? 'Disable Account' : 'Enable Account'}
-                          >
-                            {cust.status === 'Active' ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleStatus(cust)}
+                              className={`p-1.5 rounded-lg transition-colors ${
+                                cust.status === 'Active'
+                                  ? 'text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                                  : 'text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                              }`}
+                              title={cust.status === 'Active' ? 'Disable Account' : 'Enable Account'}
+                            >
+                              {cust.status === 'Active' ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCustomer(cust)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Delete Customer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCustomer(cust)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              title="Delete Customer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -537,6 +748,7 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
         mode={modalMode}
         onClose={() => setIsCustomerModalOpen(false)}
         onSave={() => refreshData()}
+        onDelete={handleDeleteCustomer}
       />
 
       {/* CSV Importer Modal */}
@@ -810,6 +1022,210 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
                   </button>
                 </form>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Customer Confirmation Modal */}
+      {deleteTargetCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden p-6 space-y-5 animate-in zoom-in-95">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="p-3 rounded-2xl bg-rose-500/10 text-rose-500 border border-rose-500/20">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Delete Customer Account</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Permanent Action</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetCustomer(null)}
+                className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Customer Name:</span>
+                <span className="font-extrabold text-slate-900 dark:text-white">{deleteTargetCustomer.fullName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Customer ID:</span>
+                <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{deleteTargetCustomer.customerId}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">STB ID:</span>
+                <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{deleteTargetCustomer.stbId}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Mobile:</span>
+                <span className="font-mono text-slate-800 dark:text-slate-200">+91 {deleteTargetCustomer.mobile}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Area Zone:</span>
+                <span className="font-bold text-slate-800 dark:text-slate-200">{deleteTargetCustomer.area}</span>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs leading-relaxed">
+              <strong>Warning:</strong> Are you sure you want to permanently delete this customer account? All associated subscription data, payment logs, and complaint records will be deleted from the system.
+            </div>
+
+            <div className="flex items-center justify-end space-x-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetCustomer(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteCustomer}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs shadow-lg shadow-rose-600/20 flex items-center space-x-1.5 transition-all"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Permanently Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Approve Request Confirmation Modal */}
+      {approveTargetCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden p-6 space-y-5 animate-in zoom-in-95">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="p-3 rounded-2xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Approve Connection Request</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Activate Subscriber Account</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApproveTargetCustomer(null)}
+                className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 space-y-2.5 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Applicant Name:</span>
+                <span className="font-extrabold text-slate-900 dark:text-white">{approveTargetCustomer.fullName}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Customer ID:</span>
+                <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{approveTargetCustomer.customerId}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">STB ID:</span>
+                <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{approveTargetCustomer.stbId}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Mobile Number:</span>
+                <span className="font-mono text-slate-800 dark:text-slate-200">+91 {approveTargetCustomer.mobile}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Area Zone:</span>
+                <span className="font-bold text-slate-800 dark:text-slate-200">{approveTargetCustomer.area}</span>
+              </div>
+              <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between items-center font-bold">
+                <span className="text-slate-600 dark:text-slate-400">Requested Package:</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-extrabold">{approveTargetCustomer.planName} (₹{approveTargetCustomer.planPrice})</span>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs leading-relaxed">
+              <strong>Activation Details:</strong> Approving this request will immediately mark the subscriber status as <strong>Active</strong>, generate a setup payment receipt, and notify the customer.
+            </div>
+
+            <div className="flex items-center justify-end space-x-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setApproveTargetCustomer(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConfirmApproveConnection()}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-lg shadow-emerald-600/20 flex items-center space-x-1.5 transition-all"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Approve & Activate Connection</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Request Confirmation Modal */}
+      {rejectTargetCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden p-6 space-y-5 animate-in zoom-in-95">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Reject Connection Request</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">New Connection Approval</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectTargetCustomer(null)}
+                className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Applicant Name:</span>
+                <span className="font-extrabold text-slate-900 dark:text-white">{rejectTargetCustomer.fullName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Customer ID:</span>
+                <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{rejectTargetCustomer.customerId}</span>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Are you sure you want to reject this new connection registration request?
+            </p>
+
+            <div className="flex items-center justify-end space-x-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setRejectTargetCustomer(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRejectConnection}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs shadow-lg shadow-rose-600/20 transition-all"
+              >
+                Reject Request
+              </button>
             </div>
           </div>
         </div>
