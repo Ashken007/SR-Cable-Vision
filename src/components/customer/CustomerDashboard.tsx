@@ -21,6 +21,7 @@ import { Customer } from '../../types';
 import { PayBillModal } from './PayBillModal';
 import { RaiseComplaintModal } from './RaiseComplaintModal';
 import { generateInvoicePDF } from '../../services/pdfGenerator';
+import { ChannelLogoGrid } from '../common/ChannelLogoGrid';
 
 interface CustomerDashboardProps {
   customer: Customer;
@@ -47,6 +48,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   );
 
   const complaints = Storage.getComplaints().filter((c) => c.customerId === customer.id);
+  const currentPlan = Storage.getPlanById(customer.planId) || Storage.getPlans().find((p) => p.name === customer.planName);
 
   // Calculate Expiry Countdown & Progress Bar
   const nowMs = Date.now();
@@ -276,6 +278,31 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
               <span>Report Signal Outage</span>
             </button>
           </div>
+
+          {/* Active Subscribed Channel Lineup with Official SCV Logos */}
+          {currentPlan?.channels && currentPlan.channels.length > 0 && (
+            <div className="lg:col-span-3 p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center space-x-2">
+                    <Tv className="w-4 h-4 text-sky-500" />
+                    <span>Included Channel Lineup ({currentPlan.channels.length} Channels)</span>
+                  </h4>
+                  <p className="text-xs text-slate-500">Official SCV digital broadcast channels & numbers included in {currentPlan.name}</p>
+                </div>
+                <span className="self-start sm:self-auto px-3 py-1 rounded-full text-xs font-extrabold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+                  {currentPlan.category || 'SCV Package'}
+                </span>
+              </div>
+
+              <ChannelLogoGrid
+                channels={currentPlan.channels}
+                planName={currentPlan.name}
+                maxPreview={24}
+                showSearch={true}
+              />
+            </div>
+          )}
         </div>
       )}
 

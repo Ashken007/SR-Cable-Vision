@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Tv, Plus, Trash2 } from 'lucide-react';
+import { X, Save, Tv, Plus, Trash2, Hash, Image as ImageIcon, Search } from 'lucide-react';
 import { Storage } from '../../lib/storage';
-import { Plan, ConnectionType } from '../../types';
+import { Plan, ConnectionType, ChannelItem } from '../../types';
+import { ChannelLogoBadge } from '../common/ChannelLogoBadge';
 
 interface PlanModalProps {
   isOpen: boolean;
@@ -9,6 +10,8 @@ interface PlanModalProps {
   onClose: () => void;
   onSave: () => void;
 }
+
+const CATEGORIES = ['Tamil', 'Hindi', 'Telugu', 'Malayalam', 'Kannada', 'FTA', 'Combo', 'Broadband'] as const;
 
 export const PlanModal: React.FC<PlanModalProps> = ({
   isOpen,
@@ -21,12 +24,16 @@ export const PlanModal: React.FC<PlanModalProps> = ({
   const [validityMonths, setValidityMonths] = useState<number>(1);
   const [description, setDescription] = useState('');
   const [connectionType, setConnectionType] = useState<ConnectionType>('Cable TV');
+  const [category, setCategory] = useState<string>('Tamil');
   const [internetSpeed, setInternetSpeed] = useState('');
-  const [channelInput, setChannelInput] = useState('');
-  const [channelList, setChannelList] = useState<string[]>([]);
+  const [channels, setChannels] = useState<ChannelItem[]>([]);
+  const [newChName, setNewChName] = useState('');
+  const [newChLcn, setNewChLcn] = useState('');
+  const [channelSearch, setChannelSearch] = useState('');
   const [featureInput, setFeatureInput] = useState('');
   const [features, setFeatures] = useState<string[]>([]);
   const [status, setStatus] = useState<'Active' | 'Disabled'>('Active');
+  const [popular, setPopular] = useState<boolean>(false);
 
   useEffect(() => {
     if (plan) {
@@ -35,30 +42,56 @@ export const PlanModal: React.FC<PlanModalProps> = ({
       setValidityMonths(plan.validityMonths || 1);
       setDescription(plan.description || '');
       setConnectionType(plan.connectionType || 'Cable TV');
+      setCategory(plan.category || 'Tamil');
       setInternetSpeed(plan.internetSpeed || '');
-      setChannelList(plan.channelList || []);
+      setChannels(
+        plan.channels && plan.channels.length > 0
+          ? plan.channels
+          : (plan.channelList || []).map((chName) => ({
+              name: chName,
+              logoUrl: `https://www.scv.in/Data/Packages/Channel_Icons/${chName.replace(/\s+/g, '%20')}.png`,
+            }))
+      );
       setFeatures(plan.features || []);
       setStatus(plan.status || 'Active');
+      setPopular(!!plan.popular);
     } else {
       setName('');
       setPrice(350);
       setValidityMonths(1);
       setDescription('');
       setConnectionType('Cable TV');
+      setCategory('Tamil');
       setInternetSpeed('');
-      setChannelList(['Star Vijay HD', 'Sun TV HD', 'KTV HD', 'Colors Tamil HD']);
-      setFeatures(['250+ Digital Channels', 'Free STB Servicing']);
+      setChannels([
+        { name: 'SUN TV', lcn: 100, logoUrl: 'https://www.scv.in/Data/Packages/Channel_Icons/SUN%20TV.png' },
+        { name: 'KTV', lcn: 101, logoUrl: 'https://www.scv.in/Data/Packages/Channel_Icons/KTV.png' },
+        { name: 'STAR VIJAY', lcn: 153, logoUrl: 'https://www.scv.in/Data/Packages/Channel_Icons/STAR%20VIJAY.png' },
+      ]);
+      setFeatures(['All Regional Free-to-Air Channels', 'Crystal Clear Digital Quality']);
       setStatus('Active');
+      setPopular(false);
     }
   }, [plan, isOpen]);
 
   if (!isOpen) return null;
 
   const handleAddChannel = () => {
-    if (channelInput.trim()) {
-      setChannelList([...channelList, channelInput.trim()]);
-      setChannelInput('');
-    }
+    const trimmed = newChName.trim();
+    if (!trimmed) return;
+    const lcnNum = newChLcn.trim() ? Number(newChLcn.trim()) : undefined;
+    const newChannel: ChannelItem = {
+      name: trimmed.toUpperCase(),
+      lcn: lcnNum,
+      logoUrl: `https://www.scv.in/Data/Packages/Channel_Icons/${trimmed.toUpperCase().replace(/\s+/g, '%20')}.png`,
+    };
+    setChannels([...channels, newChannel]);
+    setNewChName('');
+    setNewChLcn('');
+  };
+
+  const handleRemoveChannel = (indexToRemove: number) => {
+    setChannels(channels.filter((_, idx) => idx !== indexToRemove));
   };
 
   const handleAddFeature = () => {
@@ -72,6 +105,8 @@ export const PlanModal: React.FC<PlanModalProps> = ({
     e.preventDefault();
     if (!name || !price) return;
 
+    const channelNames = channels.map((c) => c.name);
+
     if (plan) {
       Storage.updatePlan(plan.id, {
         name,
@@ -79,10 +114,14 @@ export const PlanModal: React.FC<PlanModalProps> = ({
         validityMonths: Number(validityMonths),
         description,
         connectionType,
-        internetSpeed,
-        channelList,
+        category,
+        internetSpeed: internetSpeed || undefined,
+        channels,
+        channelList: channelNames,
+        channelCount: channels.length,
         features,
         status,
+        popular,
       });
     } else {
       Storage.addPlan({
@@ -91,11 +130,14 @@ export const PlanModal: React.FC<PlanModalProps> = ({
         validityMonths: Number(validityMonths),
         description,
         connectionType,
+        category,
         internetSpeed: internetSpeed || undefined,
-        channelCount: channelList.length || 200,
-        channelList,
+        channels,
+        channelList: channelNames,
+        channelCount: channels.length,
         features,
         status,
+        popular,
       });
     }
 
@@ -103,19 +145,24 @@ export const PlanModal: React.FC<PlanModalProps> = ({
     onClose();
   };
 
+  const filteredChannels = channels.filter((c) =>
+    c.name.toLowerCase().includes(channelSearch.toLowerCase()) ||
+    (c.lcn !== undefined && c.lcn.toString().includes(channelSearch))
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
-      <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden my-8">
-        <div className="bg-slate-900 px-6 py-5 border-b border-slate-800 text-white flex items-center justify-between">
+      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden my-6">
+        <div className="bg-slate-900 px-6 py-4 border-b border-slate-800 text-white flex items-center justify-between">
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 rounded-2xl bg-sky-500/20 text-sky-400 border border-sky-500/30">
+            <div className="p-2 rounded-xl bg-sky-500/20 text-sky-400 border border-sky-500/30">
               <Tv className="w-5 h-5" />
             </div>
             <div>
               <h3 className="font-extrabold text-base">
-                {plan ? 'Edit Subscription Plan' : 'Create New Subscription Plan'}
+                {plan ? 'Edit Subscription Package' : 'Create SCV Subscription Package'}
               </h3>
-              <p className="text-xs text-slate-400">SR Cable Vision Subscription Catalog</p>
+              <p className="text-xs text-slate-400">SR Cable Vision Package & Channel Manager</p>
             </div>
           </div>
           <button
@@ -127,7 +174,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
@@ -138,8 +185,8 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Silver HD Cable Pack"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                placeholder="e.g. SCV TAMIL SILVER"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
               />
             </div>
 
@@ -149,10 +196,11 @@ export const PlanModal: React.FC<PlanModalProps> = ({
               </label>
               <input
                 type="number"
+                step="0.01"
                 required
                 value={price}
                 onChange={(e) => setPrice(Number(e.target.value))}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none font-mono"
               />
             </div>
           </div>
@@ -160,17 +208,18 @@ export const PlanModal: React.FC<PlanModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                Validity (Months)
+                Language / Category
               </label>
               <select
-                value={validityMonths}
-                onChange={(e) => setValidityMonths(Number(e.target.value))}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
               >
-                <option value={1}>1 Month</option>
-                <option value={3}>3 Months</option>
-                <option value={6}>6 Months</option>
-                <option value={12}>12 Months (1 Year)</option>
+                {CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -181,7 +230,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
               <select
                 value={connectionType}
                 onChange={(e) => setConnectionType(e.target.value as ConnectionType)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
               >
                 <option value="Cable TV">Cable TV</option>
                 <option value="High-Speed Broadband">High-Speed Broadband</option>
@@ -191,21 +240,24 @@ export const PlanModal: React.FC<PlanModalProps> = ({
 
             <div>
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                Internet Speed (Optional)
+                Validity (Months)
               </label>
-              <input
-                type="text"
-                value={internetSpeed}
-                onChange={(e) => setInternetSpeed(e.target.value)}
-                placeholder="e.g. 100 Mbps"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
-              />
+              <select
+                value={validityMonths}
+                onChange={(e) => setValidityMonths(Number(e.target.value))}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+              >
+                <option value={1}>1 Month</option>
+                <option value={3}>3 Months</option>
+                <option value={6}>6 Months</option>
+                <option value={12}>12 Months (1 Year)</option>
+              </select>
             </div>
           </div>
 
           <div>
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-              Description
+              Package Description
             </label>
             <textarea
               rows={2}
@@ -216,43 +268,96 @@ export const PlanModal: React.FC<PlanModalProps> = ({
             />
           </div>
 
-          {/* Channels Tags Manager */}
-          <div>
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-              Featured Channel Tags
-            </label>
-            <div className="flex space-x-2 mb-2">
+          {/* CHANNEL LINEUP & LOGO MANAGER */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                  Channel Lineup & Logos ({channels.length} channels)
+                </h4>
+                <p className="text-[11px] text-slate-500">Official SCV Channel numbers and logo badges</p>
+              </div>
+              <div className="w-44 relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={channelSearch}
+                  onChange={(e) => setChannelSearch(e.target.value)}
+                  placeholder="Filter channels..."
+                  className="w-full pl-8 pr-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] text-slate-800 dark:text-slate-200"
+                />
+              </div>
+            </div>
+
+            {/* Add Channel Form */}
+            <div className="flex items-center gap-2 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
               <input
                 type="text"
-                value={channelInput}
-                onChange={(e) => setChannelInput(e.target.value)}
-                placeholder="Add Channel name (e.g. Sun TV HD)"
-                className="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100"
+                value={newChName}
+                onChange={(e) => setNewChName(e.target.value)}
+                placeholder="Channel Name (e.g. SUN TV)"
+                className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 font-semibold"
               />
+              <div className="w-24 relative">
+                <input
+                  type="number"
+                  value={newChLcn}
+                  onChange={(e) => setNewChLcn(e.target.value)}
+                  placeholder="LCN #"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 font-mono"
+                />
+              </div>
               <button
                 type="button"
                 onClick={handleAddChannel}
-                className="px-3 py-1.5 rounded-xl bg-sky-600 text-white font-bold text-xs"
+                className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center space-x-1"
               >
-                Add
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add</span>
               </button>
             </div>
-            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-              {channelList.map((ch, idx) => (
-                <span
-                  key={idx}
-                  className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/10 text-sky-600 dark:text-sky-300 border border-sky-500/20"
-                >
-                  {ch}
-                  <button
-                    type="button"
-                    onClick={() => setChannelList(channelList.filter((_, i) => i !== idx))}
-                    className="ml-1 text-slate-400 hover:text-rose-500"
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
+
+            {/* Channels Badges Grid */}
+            <div className="max-h-48 overflow-y-auto p-2 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-slate-700/80">
+              {filteredChannels.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">
+                  {channelSearch ? 'No channels matched search.' : 'No channels added yet.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                  {filteredChannels.map((ch, idx) => {
+                    const originalIdx = channels.findIndex(
+                      (c) => c.name === ch.name && c.lcn === ch.lcn
+                    );
+                    return (
+                      <div
+                        key={idx}
+                        className="relative group p-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center space-x-2 overflow-hidden"
+                      >
+                        <ChannelLogoBadge channel={ch} size="sm" showLcn={false} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate">
+                            {ch.name}
+                          </p>
+                          {ch.lcn !== undefined && (
+                            <span className="text-[9px] font-mono font-bold text-sky-600 dark:text-sky-400">
+                              CH {ch.lcn}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveChannel(originalIdx !== -1 ? originalIdx : idx)}
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded-md bg-rose-500 text-white hover:bg-rose-600 transition-opacity"
+                          title="Remove channel"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -260,13 +365,13 @@ export const PlanModal: React.FC<PlanModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300"
+              className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md flex items-center space-x-1.5"
+              className="px-6 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md flex items-center space-x-1.5"
             >
               <Save className="w-4 h-4" />
               <span>Save Plan</span>
@@ -277,3 +382,4 @@ export const PlanModal: React.FC<PlanModalProps> = ({
     </div>
   );
 };
+

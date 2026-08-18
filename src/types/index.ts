@@ -32,6 +32,14 @@ export interface Customer {
   notes?: string;
 }
 
+export interface ChannelItem {
+  id?: string;
+  name: string;
+  lcn?: string | number;
+  logo?: string;
+  logoUrl?: string;
+}
+
 export interface Plan {
   id: string;
   name: string;
@@ -39,9 +47,11 @@ export interface Plan {
   validityMonths: number;
   description: string;
   connectionType: ConnectionType;
+  category?: string; // e.g., 'Tamil' | 'Hindi' | 'Telugu' | 'Malayalam' | 'Kannada' | 'FTA' | 'Combo' | 'Broadband'
   internetSpeed?: string; // e.g., "100 Mbps"
   channelCount?: number;
   channelList: string[]; // e.g., ["Star Vijay", "Sun TV", "Colors Tamil", "HBO HD"]
+  channels?: ChannelItem[]; // Complete channel metadata with names, LCNs, and logo paths
   features: string[];
   status: 'Active' | 'Disabled';
   popular?: boolean;
