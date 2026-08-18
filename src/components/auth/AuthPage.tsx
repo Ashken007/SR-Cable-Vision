@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Shield, Smartphone, Lock, UserPlus, ArrowRight, ShieldCheck, CheckCircle2, Sparkles, AlertCircle, KeyRound } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Shield, Smartphone, Lock, UserPlus, ArrowRight, ShieldCheck, CheckCircle2, Sparkles, AlertCircle, KeyRound, Loader2 } from 'lucide-react';
 import { Storage } from '../../lib/storage';
 import { UserRole, Customer, AdminProfile } from '../../types';
 import { RegistrationModal } from './RegistrationModal';
+import { fetchCustomerByMobile, updateConnectionRequestInSupabase, initSupabaseRealtimeSync } from '../../services/connectionRequestService';
 
 interface AuthPageProps {
   onLoginSuccess?: (user: { role: UserRole; data: AdminProfile | Customer }) => void;
@@ -30,6 +31,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onLogin }) =
   const [customerPassword, setCustomerPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [isCheckingMobile, setIsCheckingMobile] = useState(false);
 
   // Selected Customer for password check/creation
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -39,6 +41,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onLogin }) =
   const [rememberMe, setRememberMe] = useState(true);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Keep customer list in sync with Supabase in real-time
+  useEffect(() => {
+    const unsub = initSupabaseRealtimeSync();
+    return unsub;
+  }, []);
 
   // Admin Direct Login Handler (No OTP)
   const handleAdminLogin = (e: React.FormEvent) => {
@@ -59,8 +67,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onLogin }) =
     triggerLoginSuccess('admin', admin);
   };
 
-  // Customer Step 1: Check Registered Mobile
-  const handleCheckMobile = (e: React.FormEvent) => {
+  // Customer Step 1: Check Registered Mobile (Async with Supabase Real-Time Sync)
+  const handleCheckMobile = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     const cleanMobile = customerMobile.trim();
@@ -70,30 +78,55 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onLogin }) =
       return;
     }
 
-    const customers = Storage.getCustomers();
-    const customer = customers.find((c) => c.mobile === cleanMobile);
+    setIsCheckingMobile(true);
 
-    if (!customer) {
-      setErrorMsg('Mobile number not found in SR Cable Vision directory. Please register as a New Customer.');
-      return;
-    }
+    try {
+      // 1. Fetch latest customer details directly from Supabase / sync local storage
+      const customer = await fetchCustomerByMobile(cleanMobile);
 
-    if (customer.status === 'Pending') {
-      setErrorMsg(`Your new connection request (${customer.customerId}) is PENDING ADMIN APPROVAL. SR Cable Vision Admin will activate your line shortly upon review.`);
-      return;
-    }
+      if (!customer) {
+        setErrorMsg('Mobile number not found in SR Cable Vision directory. Please register as a New Customer.');
+        setIsCheckingMobile(false);
+        return;
+      }
 
-    setSelectedCustomer(customer);
+      // Check if still pending admin approval
+      if (customer.status === 'Pending') {
+        setErrorMsg(`Your new connection request (${customer.customerId}) is PENDING ADMIN APPROVAL. SR Cable Vision Admin will activate your line shortly upon review.`);
+        setIsCheckingMobile(false);
+        return;
+      }
 
-    if (customer.password && customer.password !== 'customer123' && customer.password.trim().length > 0) {
-      setCustomerMode('login_password');
-    } else {
-      setCustomerMode('create_password');
+      setSelectedCustomer(customer);
+
+      if (customer.password && customer.password !== 'customer123' && customer.password.trim().length > 0) {
+        setCustomerMode('login_password');
+      } else {
+        setCustomerMode('create_password');
+      }
+    } catch (err) {
+      console.warn('[AuthPage] Error during mobile check:', err);
+      // Fallback to local storage check
+      const localCustomer = Storage.getCustomers().find((c) => c.mobile === cleanMobile);
+      if (!localCustomer) {
+        setErrorMsg('Mobile number not found in SR Cable Vision directory. Please register as a New Customer.');
+      } else if (localCustomer.status === 'Pending') {
+        setErrorMsg(`Your new connection request (${localCustomer.customerId}) is PENDING ADMIN APPROVAL. SR Cable Vision Admin will activate your line shortly upon review.`);
+      } else {
+        setSelectedCustomer(localCustomer);
+        if (localCustomer.password && localCustomer.password !== 'customer123' && localCustomer.password.trim().length > 0) {
+          setCustomerMode('login_password');
+        } else {
+          setCustomerMode('create_password');
+        }
+      }
+    } finally {
+      setIsCheckingMobile(false);
     }
   };
 
   // Customer Step 2A: Create Password (First-Time Login)
-  const handleCreatePassword = (e: React.FormEvent) => {
+  const handleCreatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -109,8 +142,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onLogin }) =
       return;
     }
 
-    // Save newly created password to customer in storage
-    const updatedCustomer = Storage.updateCustomer(selectedCustomer.id, { password: newPassword }) || {
+    // Save newly created password to customer in storage and Supabase
+    await updateConnectionRequestInSupabase(selectedCustomer.id, { password: newPassword });
+
+    const updatedCustomer = Storage.getCustomerById(selectedCustomer.id) || {
       ...selectedCustomer,
       password: newPassword,
     };
@@ -346,10 +381,20 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onLogin }) =
 
                   <button
                     type="submit"
-                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-extrabold text-xs shadow-lg shadow-sky-500/20 flex items-center justify-center space-x-2 transition-all mt-2 cursor-pointer"
+                    disabled={isCheckingMobile}
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 disabled:opacity-60 text-white font-extrabold text-xs shadow-lg shadow-sky-500/20 flex items-center justify-center space-x-2 transition-all mt-2 cursor-pointer"
                   >
-                    <span>Continue</span>
-                    <ArrowRight className="w-4 h-4" />
+                    {isCheckingMobile ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Verifying Account...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Continue</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
                   </button>
                 </form>
               )}

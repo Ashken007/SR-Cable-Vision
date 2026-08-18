@@ -120,6 +120,37 @@ function handleRealtimePayload(payload: any, tableName: string) {
 }
 
 /**
+ * Fetches latest customer details by mobile number from Supabase and syncs to Storage.
+ */
+export async function fetchCustomerByMobile(mobile: string): Promise<Customer | null> {
+  const cleanMobile = mobile.trim();
+  if (!cleanMobile) return null;
+
+  if (isSupabaseConfigured()) {
+    try {
+      const { data, error } = await supabase
+        .from('connection_requests')
+        .select('*')
+        .eq('mobile', cleanMobile)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (!error && data && data.length > 0) {
+        const cust = mapDbRowToCustomer(data[0]);
+        Storage.upsertCustomer(cust);
+        return cust;
+      }
+    } catch (err) {
+      console.warn('[Supabase Sync] Error fetching customer by mobile:', err);
+    }
+  }
+
+  // Fallback to local storage
+  const localCust = Storage.getCustomers().find((c) => c.mobile === cleanMobile);
+  return localCust || null;
+}
+
+/**
  * Fetches all connection requests and customers from Supabase and synchronizes them into local storage.
  */
 export async function fetchConnectionRequestsFromSupabase(): Promise<Customer[]> {
@@ -304,10 +335,15 @@ export async function updateConnectionRequestInSupabase(
   if (isSupabaseConfigured()) {
     const dbUpdates: Record<string, any> = {};
     if (updates.status !== undefined) dbUpdates.status = updates.status;
-    if (updates.outstandingBalance !== undefined) {
-      dbUpdates.outstanding_balance = updates.outstandingBalance;
-      dbUpdates.outstandingBalance = updates.outstandingBalance;
-    }
+    if (updates.password !== undefined) dbUpdates.password = updates.password;
+    if (updates.fullName !== undefined) dbUpdates.full_name = updates.fullName;
+    if (updates.email !== undefined) dbUpdates.email = updates.email;
+    if (updates.mobile !== undefined) dbUpdates.mobile = updates.mobile;
+    if (updates.address !== undefined) dbUpdates.address = updates.address;
+    if (updates.area !== undefined) dbUpdates.area = updates.area;
+    if (updates.pincode !== undefined) dbUpdates.pincode = updates.pincode;
+    if (updates.installationAddress !== undefined) dbUpdates.installation_address = updates.installationAddress;
+    if (updates.connectionType !== undefined) dbUpdates.connection_type = updates.connectionType;
     if (updates.planId !== undefined) {
       dbUpdates.plan_id = updates.planId;
       dbUpdates.planId = updates.planId;
@@ -316,6 +352,15 @@ export async function updateConnectionRequestInSupabase(
       dbUpdates.plan_name = updates.planName;
       dbUpdates.planName = updates.planName;
     }
+    if (updates.planPrice !== undefined) dbUpdates.plan_price = updates.planPrice;
+    if (updates.planValidityMonths !== undefined) dbUpdates.plan_validity_months = updates.planValidityMonths;
+    if (updates.planStartDate !== undefined) dbUpdates.plan_start_date = updates.planStartDate;
+    if (updates.planExpiryDate !== undefined) dbUpdates.plan_expiry_date = updates.planExpiryDate;
+    if (updates.outstandingBalance !== undefined) {
+      dbUpdates.outstanding_balance = updates.outstandingBalance;
+      dbUpdates.outstandingBalance = updates.outstandingBalance;
+    }
+    if (updates.stbId !== undefined) dbUpdates.stb_id = updates.stbId;
     if (updates.notes !== undefined) dbUpdates.notes = updates.notes;
     dbUpdates.updated_at = new Date().toISOString();
 

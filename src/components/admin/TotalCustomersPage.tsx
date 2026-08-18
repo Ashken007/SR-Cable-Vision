@@ -112,9 +112,9 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     setIsCustomerModalOpen(true);
   };
 
-  const handleToggleStatus = (cust: Customer) => {
+  const handleToggleStatus = async (cust: Customer) => {
     const nextStatus: CustomerStatus = cust.status === 'Active' ? 'Inactive' : 'Active';
-    updateConnectionRequestInSupabase(cust.id, { status: nextStatus });
+    await updateConnectionRequestInSupabase(cust.id, { status: nextStatus });
     refreshData();
   };
 
@@ -122,12 +122,12 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     setApproveTargetCustomer(cust);
   };
 
-  const handleConfirmApproveConnection = (targetCust?: Customer) => {
+  const handleConfirmApproveConnection = async (targetCust?: Customer) => {
     const cust = targetCust || approveTargetCustomer;
     if (!cust) return;
 
     // Approve customer connection and activate subscription in Storage + Supabase
-    updateConnectionRequestInSupabase(cust.id, {
+    await updateConnectionRequestInSupabase(cust.id, {
       status: 'Active',
       outstandingBalance: 0,
     });
@@ -172,13 +172,13 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     refreshData();
   };
 
-  const handleApproveAllPending = () => {
+  const handleApproveAllPending = async () => {
     const pendingList = customers.filter((c) => c.status === 'Pending');
     if (pendingList.length === 0) return;
 
-    pendingList.forEach((cust) => {
-      handleConfirmApproveConnection(cust);
-    });
+    for (const cust of pendingList) {
+      await handleConfirmApproveConnection(cust);
+    }
     setApprovalToast(`🎉 All ${pendingList.length} pending connection requests approved & activated!`);
     setTimeout(() => setApprovalToast(null), 4000);
   };
@@ -187,11 +187,11 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     setRejectTargetCustomer(cust);
   };
 
-  const handleConfirmRejectConnection = () => {
+  const handleConfirmRejectConnection = async () => {
     if (!rejectTargetCustomer) return;
     const cust = rejectTargetCustomer;
 
-    updateConnectionRequestInSupabase(cust.id, {
+    await updateConnectionRequestInSupabase(cust.id, {
       status: 'Inactive',
     });
 
@@ -213,9 +213,9 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     setDeleteTargetCustomer(cust);
   };
 
-  const handleConfirmDeleteCustomer = () => {
+  const handleConfirmDeleteCustomer = async () => {
     if (!deleteTargetCustomer) return;
-    deleteConnectionRequestInSupabase(deleteTargetCustomer.id);
+    await deleteConnectionRequestInSupabase(deleteTargetCustomer.id);
     setDeleteTargetCustomer(null);
     refreshData();
   };
