@@ -200,16 +200,18 @@ export async function fetchConnectionRequestsFromSupabase(): Promise<Customer[]>
 }
 
 /**
- * Subscribes to Supabase Realtime for connection requests & customers.
- * Cleans up and re-subscribes if necessary.
+ * Subscribes to Supabase Realtime for connection requests & customers
+ * and establishes a resilient background polling interval (every 4s).
  */
+let pollingIntervalId: any = null;
+
 export function initSupabaseRealtimeSync(onUpdate?: () => void): () => void {
   if (!isSupabaseConfigured()) {
     console.warn('[Supabase Realtime] Supabase credentials not found. Operating in local store mode.');
     return () => {};
   }
 
-  // Perform initial fetch from Supabase immediately
+  // 1. Perform initial fetch immediately
   fetchConnectionRequestsFromSupabase()
     .then(() => {
       if (onUpdate) onUpdate();
@@ -218,64 +220,71 @@ export function initSupabaseRealtimeSync(onUpdate?: () => void): () => void {
       console.warn('[Supabase Sync] Initial fetch error:', err);
     });
 
-  // If already subscribed, return unsubscriber
-  if (activeRealtimeChannel) {
-    return () => {
-      if (activeRealtimeChannel) {
-        supabase.removeChannel(activeRealtimeChannel);
-        activeRealtimeChannel = null;
-      }
-    };
+  // 2. Start resilient background polling every 4 seconds
+  if (!pollingIntervalId) {
+    pollingIntervalId = setInterval(() => {
+      fetchConnectionRequestsFromSupabase()
+        .then(() => {
+          if (onUpdate) onUpdate();
+        })
+        .catch(() => {});
+    }, 4000);
   }
 
-  try {
-    const channel = supabase
-      .channel('srcv_connection_requests_realtime')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'connection_requests',
-        },
-        (payload) => {
-          handleRealtimePayload(payload, 'connection_requests');
-          if (onUpdate) onUpdate();
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'customers',
-        },
-        (payload) => {
-          handleRealtimePayload(payload, 'customers');
-          if (onUpdate) onUpdate();
-        }
-      )
-      .subscribe((status, err) => {
-        if (status === 'SUBSCRIBED') {
-          console.log('[Supabase Realtime] ✅ Channel active! Listening for live connection requests across devices.');
-        } else if (status === 'CHANNEL_ERROR') {
-          console.warn('[Supabase Realtime] Channel subscription issue (will retry automatically):', err);
-        } else if (status === 'CLOSED') {
-          console.log('[Supabase Realtime] Channel closed.');
-        }
-      });
+  // 3. Setup Supabase Realtime channel if not already open
+  if (!activeRealtimeChannel) {
+    try {
+      const channel = supabase
+        .channel('srcv_connection_requests_realtime')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'connection_requests',
+          },
+          (payload) => {
+            try {
+              handleRealtimePayload(payload, 'connection_requests');
+              if (onUpdate) onUpdate();
+            } catch (err) {
+              console.warn('[Supabase Realtime] Payload error:', err);
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'customers',
+          },
+          (payload) => {
+            try {
+              handleRealtimePayload(payload, 'customers');
+              if (onUpdate) onUpdate();
+            } catch (err) {
+              console.warn('[Supabase Realtime] Payload error:', err);
+            }
+          }
+        )
+        .subscribe((status, err) => {
+          if (status === 'SUBSCRIBED') {
+            console.log('[Supabase Realtime] ✅ Channel active! Listening for live connection requests across devices.');
+          } else if (status === 'CHANNEL_ERROR') {
+            console.debug('[Supabase Realtime] Channel reconnecting (background polling active)...');
+          }
+        });
 
-    activeRealtimeChannel = channel;
-    isSyncInitialized = true;
-  } catch (err) {
-    console.error('[Supabase Realtime] Failed to initialize subscription:', err);
+      activeRealtimeChannel = channel;
+      isSyncInitialized = true;
+    } catch (err) {
+      console.debug('[Supabase Realtime] Subscription fallback:', err);
+    }
   }
 
   return () => {
-    if (activeRealtimeChannel) {
-      supabase.removeChannel(activeRealtimeChannel);
-      activeRealtimeChannel = null;
-    }
+    // Keep subscription active globally across the application lifecycle
   };
 }
 

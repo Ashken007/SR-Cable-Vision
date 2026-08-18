@@ -132,7 +132,10 @@ export const Storage = {
   upsertCustomer: (customer: Customer): Customer => {
     const customers = Storage.getCustomers();
     const existingIndex = customers.findIndex(
-      (c) => c.id === customer.id || (c.customerId && customer.customerId && c.customerId === customer.customerId)
+      (c) =>
+        c.id === customer.id ||
+        (c.customerId && customer.customerId && c.customerId === customer.customerId) ||
+        (c.mobile && customer.mobile && c.mobile === customer.mobile)
     );
 
     let nextCustomers: Customer[];
