@@ -12,12 +12,19 @@ import { PaymentsModulePage } from './components/admin/PaymentsModulePage';
 import { ReportsPage } from './components/admin/ReportsPage';
 import { AdminSettingsPage } from './components/admin/AdminSettingsPage';
 import { CustomerDashboard } from './components/customer/CustomerDashboard';
+import { initSupabaseRealtimeSync } from './services/connectionRequestService';
 
 export default function App() {
   // Theme State
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     return (localStorage.getItem('srcv_theme') as 'dark' | 'light') || 'dark';
   });
+
+  // Global Realtime Synchronization with Supabase across sessions & devices
+  useEffect(() => {
+    const unsubRealtime = initSupabaseRealtimeSync();
+    return unsubRealtime;
+  }, []);
 
   // Auth & Session State
   const [userRole, setUserRole] = useState<UserRole | null>(() => {

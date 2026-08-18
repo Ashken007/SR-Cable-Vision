@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Check, User, Save, MapPin, Tv, KeyRound, ArrowRightLeft, Trash2 } from 'lucide-react';
 import { Storage } from '../../lib/storage';
 import { Customer, ConnectionType, CustomerStatus } from '../../types';
+import { submitNewConnectionRequest, updateConnectionRequestInSupabase } from '../../services/connectionRequestService';
 
 interface CustomerModalProps {
   isOpen: boolean;
@@ -110,7 +111,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       const expDate = new Date();
       expDate.setMonth(expDate.getMonth() + planValidity);
 
-      Storage.addCustomer({
+      submitNewConnectionRequest({
         customerId,
         stbId,
         fullName,
@@ -133,7 +134,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       });
     } else if (mode === 'edit' || mode === 'transfer') {
       if (customer) {
-        Storage.updateCustomer(customer.id, {
+        updateConnectionRequestInSupabase(customer.id, {
           fullName,
           email,
           mobile,

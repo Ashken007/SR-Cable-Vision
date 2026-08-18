@@ -129,6 +129,23 @@ export const Storage = {
   getCustomerById: (id: string): Customer | undefined => {
     return Storage.getCustomers().find((c) => c.id === id || c.customerId === id || c.mobile === id);
   },
+  upsertCustomer: (customer: Customer): Customer => {
+    const customers = Storage.getCustomers();
+    const existingIndex = customers.findIndex(
+      (c) => c.id === customer.id || (c.customerId && customer.customerId && c.customerId === customer.customerId)
+    );
+
+    let nextCustomers: Customer[];
+    if (existingIndex >= 0) {
+      const updated = { ...customers[existingIndex], ...customer };
+      nextCustomers = [...customers];
+      nextCustomers[existingIndex] = updated;
+    } else {
+      nextCustomers = [customer, ...customers];
+    }
+    setItem(STORAGE_KEYS.CUSTOMERS, nextCustomers);
+    return customer;
+  },
   addCustomer: (newCustData: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>): Customer => {
     const customers = Storage.getCustomers();
     const now = new Date().toISOString();

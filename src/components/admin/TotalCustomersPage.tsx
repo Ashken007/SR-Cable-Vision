@@ -35,6 +35,11 @@ import { Customer, CustomerStatus } from '../../types';
 import { CustomerModal } from './CustomerModal';
 import { ImportCustomersModal } from './ImportCustomersModal';
 import { generateInvoicePDF } from '../../services/pdfGenerator';
+import {
+  fetchConnectionRequestsFromSupabase,
+  updateConnectionRequestInSupabase,
+  deleteConnectionRequestInSupabase
+} from '../../services/connectionRequestService';
 
 interface TotalCustomersPageProps {
   initialFilter?: string;
@@ -83,6 +88,19 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     }
   }, [initialFilter]);
 
+  // Subscribe to storage changes & initial Supabase fetch
+  useEffect(() => {
+    const unsub = Storage.subscribe(() => {
+      setCustomers(Storage.getCustomers());
+    });
+
+    fetchConnectionRequestsFromSupabase().then(() => {
+      setCustomers(Storage.getCustomers());
+    });
+
+    return unsub;
+  }, []);
+
   const refreshData = () => {
     setCustomers(Storage.getCustomers());
   };
@@ -96,7 +114,7 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
 
   const handleToggleStatus = (cust: Customer) => {
     const nextStatus: CustomerStatus = cust.status === 'Active' ? 'Inactive' : 'Active';
-    Storage.updateCustomer(cust.id, { status: nextStatus });
+    updateConnectionRequestInSupabase(cust.id, { status: nextStatus });
     refreshData();
   };
 
@@ -108,8 +126,8 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     const cust = targetCust || approveTargetCustomer;
     if (!cust) return;
 
-    // Approve customer connection and activate subscription
-    Storage.updateCustomer(cust.id, {
+    // Approve customer connection and activate subscription in Storage + Supabase
+    updateConnectionRequestInSupabase(cust.id, {
       status: 'Active',
       outstandingBalance: 0,
     });
@@ -173,7 +191,7 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
     if (!rejectTargetCustomer) return;
     const cust = rejectTargetCustomer;
 
-    Storage.updateCustomer(cust.id, {
+    updateConnectionRequestInSupabase(cust.id, {
       status: 'Inactive',
     });
 
@@ -197,7 +215,7 @@ export const TotalCustomersPage: React.FC<TotalCustomersPageProps> = ({ initialF
 
   const handleConfirmDeleteCustomer = () => {
     if (!deleteTargetCustomer) return;
-    Storage.deleteCustomer(deleteTargetCustomer.id);
+    deleteConnectionRequestInSupabase(deleteTargetCustomer.id);
     setDeleteTargetCustomer(null);
     refreshData();
   };

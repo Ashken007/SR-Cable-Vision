@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   UserCheck,
@@ -17,6 +17,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { Storage } from '../../lib/storage';
+import { fetchConnectionRequestsFromSupabase } from '../../services/connectionRequestService';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -37,11 +38,29 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) => {
-  const customers = Storage.getCustomers();
-  const payments = Storage.getPayments();
-  const complaints = Storage.getComplaints();
-  const renewals = Storage.getRenewals();
-  const plans = Storage.getPlans();
+  const [customers, setCustomers] = useState(() => Storage.getCustomers());
+  const [payments, setPayments] = useState(() => Storage.getPayments());
+  const [complaints, setComplaints] = useState(() => Storage.getComplaints());
+  const [renewals, setRenewals] = useState(() => Storage.getRenewals());
+  const [plans, setPlans] = useState(() => Storage.getPlans());
+
+  // Subscribe to storage changes (triggers when Realtime events or local operations occur)
+  useEffect(() => {
+    const unsub = Storage.subscribe(() => {
+      setCustomers(Storage.getCustomers());
+      setPayments(Storage.getPayments());
+      setComplaints(Storage.getComplaints());
+      setRenewals(Storage.getRenewals());
+      setPlans(Storage.getPlans());
+    });
+
+    // Ensure initial fetch from Supabase is loaded into state
+    fetchConnectionRequestsFromSupabase().then(() => {
+      setCustomers(Storage.getCustomers());
+    });
+
+    return unsub;
+  }, []);
 
   // Metrics Calculations
   const totalCustomers = customers.length;

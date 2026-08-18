@@ -3,6 +3,7 @@ import { X, Check, CreditCard, ShieldCheck, Upload, ArrowRight, ArrowLeft, Tv, W
 import { Storage } from '../../lib/storage';
 import { ConnectionType, Plan, Customer } from '../../types';
 import { generateInvoicePDF } from '../../services/pdfGenerator';
+import { submitNewConnectionRequest } from '../../services/connectionRequestService';
 
 interface RegistrationModalProps {
   isOpen: boolean;
@@ -100,8 +101,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     expiryDateObj.setMonth(expiryDateObj.getMonth() + plan.validityMonths);
     const expiryDate = expiryDateObj.toISOString().split('T')[0];
 
-    // Create Customer Record in Storage with PENDING status awaiting Admin approval
-    const createdCustomer = Storage.addCustomer({
+    // Create Customer Record and persist to Supabase + Realtime broadcast with PENDING status
+    submitNewConnectionRequest({
       customerId,
       stbId,
       fullName,
@@ -124,21 +125,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       outstandingBalance: plan.price,
       password: password || 'customer123',
     });
-
-    // Send direct notification to Admin for new connection approval
-    Storage.addNotification({
-      targetRole: 'admin',
-      title: 'New Connection Approval Request',
-      message: `New registration from ${fullName} (${mobile}) for ${connectionType} - ${plan.name} in ${area}. Pending Admin Approval.`,
-      type: 'Customer Registered',
-      isRead: false,
-      link: '/admin/customers',
-    });
-
-    Storage.addAuditLog(
-      'Connection Request Registered',
-      `New connection request submitted by ${fullName} (${customerId}) for ${area}. Awaiting Admin Approval.`
-    );
 
     setSubmittedData({
       customerId,
