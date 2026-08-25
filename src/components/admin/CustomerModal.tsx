@@ -69,7 +69,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'reset') {
       if (!newPassword || newPassword.length < 4) {
@@ -77,7 +77,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
         return;
       }
       if (customer) {
-        Storage.updateCustomer(customer.id, { password: newPassword });
+        await updateConnectionRequestInSupabase(customer.id, { password: newPassword });
         Storage.addNotification({
           userId: customer.id,
           targetRole: 'customer',
@@ -111,7 +111,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       const expDate = new Date();
       expDate.setMonth(expDate.getMonth() + planValidity);
 
-      submitNewConnectionRequest({
+      await submitNewConnectionRequest({
         customerId,
         stbId,
         fullName,
@@ -134,7 +134,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       });
     } else if (mode === 'edit' || mode === 'transfer') {
       if (customer) {
-        updateConnectionRequestInSupabase(customer.id, {
+        await updateConnectionRequestInSupabase(customer.id, {
           fullName,
           email,
           mobile,

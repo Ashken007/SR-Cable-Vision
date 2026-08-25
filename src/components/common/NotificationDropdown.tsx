@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Bell, CheckCheck, Trash2, ShieldAlert, UserPlus, CreditCard, AlertCircle, RefreshCw } from 'lucide-react';
 import { Storage } from '../../lib/storage';
-import { UserRole } from '../../types';
+import { UserRole, NotificationItem } from '../../types';
 
 interface NotificationDropdownProps {
   role: UserRole;
@@ -11,7 +11,14 @@ interface NotificationDropdownProps {
 
 export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({ role, userId, onNavigate }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const allNotifications = Storage.getNotifications();
+  const [allNotifications, setAllNotifications] = useState<NotificationItem[]>(() => Storage.getNotifications());
+
+  useEffect(() => {
+    const unsub = Storage.subscribe(() => {
+      setAllNotifications(Storage.getNotifications());
+    });
+    return unsub;
+  }, []);
 
   // Filter relevant notifications
   const userNotifications = allNotifications.filter((n) => {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Tv, Plus, Edit2, Trash2, CheckCircle2, XCircle, Wifi, ShieldCheck, Zap, AlertTriangle, X, Eye, Image as ImageIcon } from 'lucide-react';
 import { Storage } from '../../lib/storage';
 import { Plan } from '../../types';
@@ -19,6 +19,13 @@ export const PlansManagementPage: React.FC = () => {
   const refreshData = () => {
     setPlans(Storage.getPlans());
   };
+
+  useEffect(() => {
+    const unsub = Storage.subscribe(() => {
+      refreshData();
+    });
+    return unsub;
+  }, []);
 
   const handleToggleStatus = (plan: Plan) => {
     const newStatus = plan.status === 'Active' ? 'Disabled' : 'Active';

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CreditCard,
   Search,
@@ -43,6 +43,13 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
   const refreshData = () => {
     setPayments(Storage.getPayments());
   };
+
+  useEffect(() => {
+    const unsub = Storage.subscribe(() => {
+      refreshData();
+    });
+    return unsub;
+  }, []);
 
   const handleManualPaymentSubmit = (e: React.FormEvent) => {
     e.preventDefault();

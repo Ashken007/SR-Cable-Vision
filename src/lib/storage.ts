@@ -19,6 +19,7 @@ import {
   INITIAL_RENEWALS,
   INITIAL_AUDIT_LOGS
 } from '../data/initialData';
+import { broadcastRealtimeSync } from '../services/connectionRequestService';
 
 const STORAGE_KEYS = {
   ADMIN: 'srcablevision_admin',
@@ -43,7 +44,22 @@ export function subscribeToStore(listener: Listener) {
 }
 
 function notifyStoreChange() {
-  listeners.forEach((listener) => listener());
+  listeners.forEach((listener) => {
+    try {
+      listener();
+    } catch (e) {
+      console.warn('[Storage Listener Error]:', e);
+    }
+  });
+}
+
+// Cross-tab synchronization in same browser
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key && Object.values(STORAGE_KEYS).includes(e.key)) {
+      notifyStoreChange();
+    }
+  });
 }
 
 let globalSeq = 0;
@@ -106,6 +122,7 @@ export function initStorage() {
 // Data Accessors
 export const Storage = {
   subscribe: subscribeToStore,
+
   // Admin
   getAdmin: (): AdminProfile => getItem(STORAGE_KEYS.ADMIN, INITIAL_ADMIN),
   updateAdmin: (data: Partial<AdminProfile>) => {
@@ -124,12 +141,29 @@ export const Storage = {
     setItem(STORAGE_KEYS.CURRENT_USER, user);
   },
 
+  // Direct collection setters used by real-time sync engine
+  directSetComplaints: (complaints: Complaint[]) => {
+    setItem(STORAGE_KEYS.COMPLAINTS, complaints);
+  },
+  directSetPayments: (payments: Payment[]) => {
+    setItem(STORAGE_KEYS.PAYMENTS, payments);
+  },
+  directSetPlans: (plans: Plan[]) => {
+    setItem(STORAGE_KEYS.PLANS, plans);
+  },
+  directSetRenewals: (renewals: RenewalRequest[]) => {
+    setItem(STORAGE_KEYS.RENEWALS, renewals);
+  },
+  directSetNotifications: (notifications: NotificationItem[]) => {
+    setItem(STORAGE_KEYS.NOTIFICATIONS, notifications);
+  },
+
   // Customers
   getCustomers: (): Customer[] => getItem(STORAGE_KEYS.CUSTOMERS, INITIAL_CUSTOMERS),
   getCustomerById: (id: string): Customer | undefined => {
     return Storage.getCustomers().find((c) => c.id === id || c.customerId === id || c.mobile === id);
   },
-  upsertCustomer: (customer: Customer): Customer => {
+  upsertCustomer: (customer: Customer, suppressBroadcast = false): Customer => {
     const customers = Storage.getCustomers();
     const existingIndex = customers.findIndex(
       (c) =>
@@ -147,9 +181,13 @@ export const Storage = {
       nextCustomers = [customer, ...customers];
     }
     setItem(STORAGE_KEYS.CUSTOMERS, nextCustomers);
+
+    if (!suppressBroadcast) {
+      broadcastRealtimeSync('UPSERT', 'customers', customer);
+    }
     return customer;
   },
-  addCustomer: (newCustData: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>): Customer => {
+  addCustomer: (newCustData: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>, suppressBroadcast = false): Customer => {
     const customers = Storage.getCustomers();
     const now = new Date().toISOString();
     const newCustomer: Customer = {
@@ -171,13 +209,17 @@ export const Storage = {
     });
 
     Storage.addAuditLog('New Customer Created', `Customer ${newCustomer.fullName} (${newCustomer.customerId}) added.`);
+
+    if (!suppressBroadcast) {
+      broadcastRealtimeSync('UPSERT', 'customers', newCustomer);
+    }
     return newCustomer;
   },
-  updateCustomer: (id: string, updates: Partial<Customer>): Customer | null => {
+  updateCustomer: (id: string, updates: Partial<Customer>, suppressBroadcast = false): Customer | null => {
     const customers = Storage.getCustomers();
     let updatedCust: Customer | null = null;
     const nextCustomers = customers.map((c) => {
-      if (c.id === id || c.customerId === id) {
+      if (c.id === id || c.customerId === id || c.mobile === id) {
         updatedCust = { ...c, ...updates, updatedAt: new Date().toISOString() };
         return updatedCust;
       }
@@ -186,16 +228,24 @@ export const Storage = {
     if (updatedCust) {
       setItem(STORAGE_KEYS.CUSTOMERS, nextCustomers);
       Storage.addAuditLog('Customer Updated', `Updated details for customer ${updatedCust.fullName}`);
+
+      if (!suppressBroadcast) {
+        broadcastRealtimeSync('UPSERT', 'customers', updatedCust);
+      }
     }
     return updatedCust;
   },
-  deleteCustomer: (id: string) => {
+  deleteCustomer: (id: string, suppressBroadcast = false) => {
     const customers = Storage.getCustomers();
     const target = customers.find((c) => c.id === id || c.customerId === id);
     const nextCustomers = customers.filter((c) => c.id !== id && c.customerId !== id);
     setItem(STORAGE_KEYS.CUSTOMERS, nextCustomers);
     if (target) {
       Storage.addAuditLog('Customer Deleted', `Deleted customer ${target.fullName} (${target.customerId})`);
+    }
+
+    if (!suppressBroadcast) {
+      broadcastRealtimeSync('DELETE', 'customers', null, id);
     }
   },
 
@@ -212,6 +262,7 @@ export const Storage = {
     };
     setItem(STORAGE_KEYS.PLANS, [...plans, newPlan]);
     Storage.addAuditLog('Plan Added', `Added new plan "${newPlan.name}" (₹${newPlan.price})`);
+    broadcastRealtimeSync('ADD', 'plans', newPlan);
     return newPlan;
   },
   updatePlan: (id: string, updates: Partial<Plan>): Plan | null => {
@@ -227,6 +278,7 @@ export const Storage = {
     if (updatedPlan) {
       setItem(STORAGE_KEYS.PLANS, nextPlans);
       Storage.addAuditLog('Plan Updated', `Updated plan ${updatedPlan.name}`);
+      broadcastRealtimeSync('UPDATE', 'plans', updatedPlan);
     }
     return updatedPlan;
   },
@@ -237,6 +289,7 @@ export const Storage = {
     if (target) {
       Storage.addAuditLog('Plan Deleted', `Deleted plan ${target.name}`);
     }
+    broadcastRealtimeSync('DELETE', 'plans', null, id);
   },
 
   // Payments
@@ -299,6 +352,7 @@ export const Storage = {
     }
 
     Storage.addAuditLog('Payment Recorded', `Recorded payment ${invoiceNo} for ₹${newPayment.amount}`);
+    broadcastRealtimeSync('ADD', 'payments', newPayment);
     return newPayment;
   },
 
@@ -338,6 +392,7 @@ export const Storage = {
     });
 
     Storage.addAuditLog('Complaint Raised', `Ticket ${ticketNo} created by ${newComplaint.customerName}`);
+    broadcastRealtimeSync('ADD', 'complaints', newComplaint);
     return newComplaint;
   },
   updateComplaint: (id: string, updates: Partial<Complaint>, note?: string, author: string = 'Admin'): Complaint | null => {
@@ -392,6 +447,7 @@ export const Storage = {
       });
 
       Storage.addAuditLog('Complaint Updated', `Updated complaint ticket ${cmp.ticketNo} status to ${cmp.status}`);
+      broadcastRealtimeSync('UPDATE', 'complaints', updatedCmp);
     }
     return updatedCmp;
   },
@@ -418,7 +474,7 @@ export const Storage = {
     }
     return sanitized;
   },
-  addNotification: (notifData: Omit<NotificationItem, 'id' | 'createdAt'>): NotificationItem => {
+  addNotification: (notifData: Omit<NotificationItem, 'id' | 'createdAt'>, suppressBroadcast = false): NotificationItem => {
     const notifications = Storage.getNotifications();
     const newNotif: NotificationItem = {
       ...notifData,
@@ -426,33 +482,34 @@ export const Storage = {
       createdAt: new Date().toISOString(),
     };
     setItem(STORAGE_KEYS.NOTIFICATIONS, [newNotif, ...notifications]);
+
+    if (!suppressBroadcast) {
+      broadcastRealtimeSync('ADD', 'notifications', newNotif);
+    }
     return newNotif;
   },
   markNotificationAsRead: (id: string) => {
     const notifications = Storage.getNotifications();
-    setItem(
-      STORAGE_KEYS.NOTIFICATIONS,
-      notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-    );
+    const updated = notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+    setItem(STORAGE_KEYS.NOTIFICATIONS, updated);
+    broadcastRealtimeSync('UPDATE_ALL', 'notifications', updated);
   },
   markAllNotificationsAsRead: (role: UserRole, userId?: string) => {
     const notifications = Storage.getNotifications();
-    setItem(
-      STORAGE_KEYS.NOTIFICATIONS,
-      notifications.map((n) => {
-        if (n.targetRole === role || n.targetRole === 'all' || (userId && n.userId === userId)) {
-          return { ...n, isRead: true };
-        }
-        return n;
-      })
-    );
+    const updated = notifications.map((n) => {
+      if (n.targetRole === role || n.targetRole === 'all' || (userId && n.userId === userId)) {
+        return { ...n, isRead: true };
+      }
+      return n;
+    });
+    setItem(STORAGE_KEYS.NOTIFICATIONS, updated);
+    broadcastRealtimeSync('UPDATE_ALL', 'notifications', updated);
   },
   deleteNotification: (id: string) => {
     const notifications = Storage.getNotifications();
-    setItem(
-      STORAGE_KEYS.NOTIFICATIONS,
-      notifications.filter((n) => n.id !== id)
-    );
+    const updated = notifications.filter((n) => n.id !== id);
+    setItem(STORAGE_KEYS.NOTIFICATIONS, updated);
+    broadcastRealtimeSync('UPDATE_ALL', 'notifications', updated);
   },
 
   // Renewal Requests
@@ -476,6 +533,7 @@ export const Storage = {
       isRead: false,
     });
 
+    broadcastRealtimeSync('ADD', 'renewals', newRen);
     return newRen;
   },
   approveRenewalRequest: (id: string) => {
@@ -506,6 +564,7 @@ export const Storage = {
       });
 
       Storage.addAuditLog('Renewal Approved', `Approved plan renewal request for ${req.customerName}`);
+      broadcastRealtimeSync('UPDATE', 'renewals', approved);
     }
   },
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Tv,
   Wifi,
@@ -17,11 +17,12 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { Storage } from '../../lib/storage';
-import { Customer } from '../../types';
+import { Customer, Payment, Complaint } from '../../types';
 import { PayBillModal } from './PayBillModal';
 import { RaiseComplaintModal } from './RaiseComplaintModal';
 import { generateInvoicePDF } from '../../services/pdfGenerator';
 import { ChannelLogoGrid } from '../common/ChannelLogoGrid';
+import { updateConnectionRequestInSupabase } from '../../services/connectionRequestService';
 
 interface CustomerDashboardProps {
   customer: Customer;
@@ -43,11 +44,35 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [password, setPassword] = useState('');
   const [profileSaveToast, setProfileSaveToast] = useState('');
 
-  const payments = Storage.getPayments().filter(
-    (p) => p.customerId === customer.id || p.customerId === customer.customerId
+  const [payments, setPayments] = useState<Payment[]>(() =>
+    Storage.getPayments().filter(
+      (p) => p.customerId === customer.id || p.customerId === customer.customerId
+    )
   );
 
-  const complaints = Storage.getComplaints().filter((c) => c.customerId === customer.id);
+  const [complaints, setComplaints] = useState<Complaint[]>(() =>
+    Storage.getComplaints().filter((c) => c.customerId === customer.id || c.customerId === customer.customerId)
+  );
+
+  const refreshDashboardData = () => {
+    setPayments(
+      Storage.getPayments().filter(
+        (p) => p.customerId === customer.id || p.customerId === customer.customerId
+      )
+    );
+    setComplaints(
+      Storage.getComplaints().filter((c) => c.customerId === customer.id || c.customerId === customer.customerId)
+    );
+    onRefreshCustomer();
+  };
+
+  useEffect(() => {
+    const unsub = Storage.subscribe(() => {
+      refreshDashboardData();
+    });
+    return unsub;
+  }, [customer.id, customer.customerId]);
+
   const currentPlan = Storage.getPlanById(customer.planId) || Storage.getPlans().find((p) => p.name === customer.planName);
 
   // Calculate Expiry Countdown & Progress Bar
@@ -64,13 +89,14 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const isExpired = remainingMs <= 0 || customer.status === 'Expired';
   const isExpiringSoon = daysRemaining <= 7 && !isExpired;
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    Storage.updateCustomer(customer.id, {
+    const updates: Partial<Customer> = {
       email,
       address,
       ...(password ? { password } : {}),
-    });
+    };
+    await updateConnectionRequestInSupabase(customer.id, updates);
     setProfileSaveToast('Profile details updated successfully.');
     setTimeout(() => setProfileSaveToast(''), 2000);
     onRefreshCustomer();

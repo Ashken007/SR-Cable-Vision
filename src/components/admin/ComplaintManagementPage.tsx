@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   MessageSquareWarning,
   Search,
@@ -37,6 +37,13 @@ export const ComplaintManagementPage: React.FC<ComplaintManagementPageProps> = (
       if (refreshedTicket) setActiveTicket(refreshedTicket);
     }
   };
+
+  useEffect(() => {
+    const unsub = Storage.subscribe(() => {
+      refreshData();
+    });
+    return unsub;
+  }, [activeTicket?.id]);
 
   const handleUpdateTicket = (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,10 +1,14 @@
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Storage } from '../lib/storage';
-import { Customer } from '../types';
+import { Customer, Complaint, Payment, Plan, RenewalRequest, NotificationItem } from '../types';
 
 let activeRealtimeChannel: RealtimeChannel | null = null;
 let isSyncInitialized = false;
+let pollingIntervalId: any = null;
+
+// Unique client identifier to ignore own broadcast echo
+const CLIENT_SESSION_ID = `client_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
 /**
  * Normalizes any database row (whether snake_case or camelCase) into a valid Customer object.
@@ -76,11 +80,11 @@ export function mapCustomerToDbRow(cust: Customer): Record<string, any> {
 }
 
 /**
- * Handles incoming Realtime changes (INSERT, UPDATE, DELETE) from Supabase.
+ * Handles incoming Realtime changes (INSERT, UPDATE, DELETE) from Supabase Postgres Replication.
  */
-function handleRealtimePayload(payload: any, tableName: string) {
+function handleRealtimeDbPayload(payload: any, tableName: string) {
   const { eventType, new: newRecord, old: oldRecord } = payload;
-  console.log(`[Supabase Realtime] Event: ${eventType} on ${tableName}`, payload);
+  console.log(`[Supabase Postgres Changes] Event: ${eventType} on ${tableName}`, payload);
 
   if (eventType === 'INSERT' && newRecord) {
     const customer = mapDbRowToCustomer(newRecord);
@@ -90,19 +94,22 @@ function handleRealtimePayload(payload: any, tableName: string) {
       (c) => c.id === customer.id || c.customerId === customer.customerId
     );
 
-    // Upsert customer into storage
-    Storage.upsertCustomer(customer);
+    // Upsert customer into storage (without triggering loop broadcast)
+    Storage.upsertCustomer(customer, true);
 
     // If it's a new connection request and not seen before, create an admin notification
     if (!existing && customer.status === 'Pending') {
-      Storage.addNotification({
-        targetRole: 'admin',
-        title: 'New Connection Request Received',
-        message: `${customer.fullName} (${customer.mobile}) requested ${customer.connectionType} (${customer.planName}) in ${customer.area}.`,
-        type: 'Customer Registered',
-        isRead: false,
-        link: '/admin/customers',
-      });
+      Storage.addNotification(
+        {
+          targetRole: 'admin',
+          title: 'New Connection Request Received',
+          message: `${customer.fullName} (${customer.mobile}) requested ${customer.connectionType} (${customer.planName}) in ${customer.area}.`,
+          type: 'Customer Registered',
+          isRead: false,
+          link: '/admin/customers',
+        },
+        true
+      );
       Storage.addAuditLog(
         'Realtime Connection Request',
         `Received new connection request from ${customer.fullName} (${customer.customerId}) via Supabase Realtime.`
@@ -110,12 +117,125 @@ function handleRealtimePayload(payload: any, tableName: string) {
     }
   } else if (eventType === 'UPDATE' && newRecord) {
     const customer = mapDbRowToCustomer(newRecord);
-    Storage.upsertCustomer(customer);
+    Storage.upsertCustomer(customer, true);
   } else if (eventType === 'DELETE' && oldRecord) {
     const targetId = String(oldRecord.id || oldRecord.customer_id || oldRecord.customerId);
     if (targetId) {
-      Storage.deleteCustomer(targetId);
+      Storage.deleteCustomer(targetId, true);
     }
+  }
+}
+
+/**
+ * Handles incoming peer-to-peer Realtime Broadcasts from other devices.
+ */
+function handleRealtimeBroadcast(payload: any) {
+  if (!payload || payload.senderId === CLIENT_SESSION_ID) {
+    return; // Ignore own echo
+  }
+
+  const { action, entity, data, id } = payload;
+  console.log(`[Supabase Realtime Broadcast Received] ${action} on ${entity}`, payload);
+
+  switch (entity) {
+    case 'customers':
+    case 'connection_requests':
+      if (action === 'UPSERT' && data) {
+        Storage.upsertCustomer(data as Customer, true);
+      } else if (action === 'DELETE' && id) {
+        Storage.deleteCustomer(id, true);
+      }
+      break;
+
+    case 'complaints':
+      if (action === 'ADD' && data) {
+        const existing = Storage.getComplaints().some((c) => c.id === (data as Complaint).id || c.ticketNo === (data as Complaint).ticketNo);
+        if (!existing) {
+          const list = Storage.getComplaints();
+          Storage.directSetComplaints([data as Complaint, ...list]);
+        }
+      } else if (action === 'UPDATE' && data) {
+        const list = Storage.getComplaints().map((c) => (c.id === (data as Complaint).id || c.ticketNo === (data as Complaint).ticketNo ? (data as Complaint) : c));
+        Storage.directSetComplaints(list);
+      }
+      break;
+
+    case 'payments':
+      if (action === 'ADD' && data) {
+        const existing = Storage.getPayments().some((p) => p.id === (data as Payment).id || p.invoiceNo === (data as Payment).invoiceNo);
+        if (!existing) {
+          const list = Storage.getPayments();
+          Storage.directSetPayments([data as Payment, ...list]);
+        }
+      }
+      break;
+
+    case 'plans':
+      if (action === 'ADD' && data) {
+        const list = Storage.getPlans();
+        if (!list.some((p) => p.id === (data as Plan).id)) {
+          Storage.directSetPlans([...list, data as Plan]);
+        }
+      } else if (action === 'UPDATE' && data) {
+        const list = Storage.getPlans().map((p) => (p.id === (data as Plan).id ? (data as Plan) : p));
+        Storage.directSetPlans(list);
+      } else if (action === 'DELETE' && id) {
+        const list = Storage.getPlans().filter((p) => p.id !== id);
+        Storage.directSetPlans(list);
+      }
+      break;
+
+    case 'renewals':
+      if (action === 'ADD' && data) {
+        const list = Storage.getRenewals();
+        if (!list.some((r) => r.id === (data as RenewalRequest).id)) {
+          Storage.directSetRenewals([data as RenewalRequest, ...list]);
+        }
+      } else if (action === 'UPDATE' && data) {
+        const list = Storage.getRenewals().map((r) => (r.id === (data as RenewalRequest).id ? (data as RenewalRequest) : r));
+        Storage.directSetRenewals(list);
+      }
+      break;
+
+    case 'notifications':
+      if (action === 'ADD' && data) {
+        const list = Storage.getNotifications();
+        if (!list.some((n) => n.id === (data as NotificationItem).id)) {
+          Storage.directSetNotifications([data as NotificationItem, ...list]);
+        }
+      } else if (action === 'UPDATE_ALL' && Array.isArray(data)) {
+        Storage.directSetNotifications(data as NotificationItem[]);
+      }
+      break;
+
+    default:
+      break;
+  }
+}
+
+/**
+ * Broadcasts an instant event to all other connected devices and browser tabs.
+ */
+export async function broadcastRealtimeSync(action: string, entity: string, data?: any, id?: string): Promise<void> {
+  if (!isSupabaseConfigured() || !activeRealtimeChannel) {
+    return;
+  }
+
+  try {
+    await activeRealtimeChannel.send({
+      type: 'broadcast',
+      event: 'srcv_sync_event',
+      payload: {
+        senderId: CLIENT_SESSION_ID,
+        action,
+        entity,
+        data,
+        id,
+        timestamp: Date.now(),
+      },
+    });
+  } catch (err) {
+    console.debug('[Supabase Broadcast Send Error]:', err);
   }
 }
 
@@ -137,7 +257,7 @@ export async function fetchCustomerByMobile(mobile: string): Promise<Customer | 
 
       if (!error && data && data.length > 0) {
         const cust = mapDbRowToCustomer(data[0]);
-        Storage.upsertCustomer(cust);
+        Storage.upsertCustomer(cust, true);
         return cust;
       }
     } catch (err) {
@@ -160,7 +280,7 @@ export async function fetchConnectionRequestsFromSupabase(): Promise<Customer[]>
 
   const fetchedCustomers: Customer[] = [];
 
-  // Try fetching from connection_requests table
+  // 1. Fetch from connection_requests table
   try {
     const { data: connData, error: connError } = await supabase
       .from('connection_requests')
@@ -170,7 +290,7 @@ export async function fetchConnectionRequestsFromSupabase(): Promise<Customer[]>
     if (!connError && connData && Array.isArray(connData)) {
       connData.forEach((row) => {
         const cust = mapDbRowToCustomer(row);
-        Storage.upsertCustomer(cust);
+        Storage.upsertCustomer(cust, true);
         fetchedCustomers.push(cust);
       });
     }
@@ -178,7 +298,7 @@ export async function fetchConnectionRequestsFromSupabase(): Promise<Customer[]>
     console.debug('[Supabase Sync] connection_requests table fetch notice:', err);
   }
 
-  // Also try fetching from customers table if it exists
+  // 2. Also try fetching from customers table if it exists
   try {
     const { data: custData, error: custError } = await supabase
       .from('customers')
@@ -188,7 +308,7 @@ export async function fetchConnectionRequestsFromSupabase(): Promise<Customer[]>
     if (!custError && custData && Array.isArray(custData)) {
       custData.forEach((row) => {
         const cust = mapDbRowToCustomer(row);
-        Storage.upsertCustomer(cust);
+        Storage.upsertCustomer(cust, true);
         fetchedCustomers.push(cust);
       });
     }
@@ -200,11 +320,9 @@ export async function fetchConnectionRequestsFromSupabase(): Promise<Customer[]>
 }
 
 /**
- * Subscribes to Supabase Realtime for connection requests & customers
- * and establishes a resilient background polling interval (every 4s).
+ * Subscribes to Supabase Realtime for connection requests & customers,
+ * sets up peer-to-peer broadcast listener, and establishes resilient background polling.
  */
-let pollingIntervalId: any = null;
-
 export function initSupabaseRealtimeSync(onUpdate?: () => void): () => void {
   if (!isSupabaseConfigured()) {
     console.warn('[Supabase Realtime] Supabase credentials not found. Operating in local store mode.');
@@ -231,11 +349,26 @@ export function initSupabaseRealtimeSync(onUpdate?: () => void): () => void {
     }, 4000);
   }
 
-  // 3. Setup Supabase Realtime channel if not already open
+  // 3. Setup window focus & visibility sync (triggers instant refresh when mobile device unlocks or tab is clicked)
+  if (typeof window !== 'undefined' && !isSyncInitialized) {
+    const handleReactivation = () => {
+      if (document.visibilityState === 'visible') {
+        fetchConnectionRequestsFromSupabase().then(() => {
+          if (onUpdate) onUpdate();
+        }).catch(() => {});
+      }
+    };
+
+    window.addEventListener('focus', handleReactivation);
+    document.addEventListener('visibilitychange', handleReactivation);
+    window.addEventListener('online', handleReactivation);
+  }
+
+  // 4. Setup Supabase Realtime channel (Postgres Changes + Peer-to-Peer Broadcast)
   if (!activeRealtimeChannel) {
     try {
       const channel = supabase
-        .channel('srcv_connection_requests_realtime')
+        .channel('srcv_global_realtime_sync')
         .on(
           'postgres_changes',
           {
@@ -245,7 +378,7 @@ export function initSupabaseRealtimeSync(onUpdate?: () => void): () => void {
           },
           (payload) => {
             try {
-              handleRealtimePayload(payload, 'connection_requests');
+              handleRealtimeDbPayload(payload, 'connection_requests');
               if (onUpdate) onUpdate();
             } catch (err) {
               console.warn('[Supabase Realtime] Payload error:', err);
@@ -261,18 +394,28 @@ export function initSupabaseRealtimeSync(onUpdate?: () => void): () => void {
           },
           (payload) => {
             try {
-              handleRealtimePayload(payload, 'customers');
+              handleRealtimeDbPayload(payload, 'customers');
               if (onUpdate) onUpdate();
             } catch (err) {
               console.warn('[Supabase Realtime] Payload error:', err);
             }
           }
         )
-        .subscribe((status, err) => {
+        .on(
+          'broadcast',
+          { event: 'srcv_sync_event' },
+          ({ payload }) => {
+            try {
+              handleRealtimeBroadcast(payload);
+              if (onUpdate) onUpdate();
+            } catch (err) {
+              console.warn('[Supabase Broadcast] Handler error:', err);
+            }
+          }
+        )
+        .subscribe((status) => {
           if (status === 'SUBSCRIBED') {
-            console.log('[Supabase Realtime] ✅ Channel active! Listening for live connection requests across devices.');
-          } else if (status === 'CHANNEL_ERROR') {
-            console.debug('[Supabase Realtime] Channel reconnecting (background polling active)...');
+            console.log('[Supabase Realtime] ✅ Channel active! Real-time Postgres changes & Broadcasts synchronized.');
           }
         });
 
@@ -290,19 +433,18 @@ export function initSupabaseRealtimeSync(onUpdate?: () => void): () => void {
 
 /**
  * Inserts a new customer connection request into Supabase and updates local storage.
- * Automatically broadcasts realtime INSERT to all connected admin dashboards.
+ * Automatically broadcasts realtime INSERT to all connected admin dashboards and devices.
  */
 export async function submitNewConnectionRequest(
   custData: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>
 ): Promise<Customer> {
-  // 1. Add to local storage immediately so user has zero latency
+  // 1. Add to local storage immediately
   const newCustomer = Storage.addCustomer(custData);
 
-  // 2. Persist to Supabase if configured
+  // 2. Persist to Supabase database
   if (isSupabaseConfigured()) {
     const dbRow = mapCustomerToDbRow(newCustomer);
 
-    // Try inserting into connection_requests table
     try {
       const { error: reqError } = await supabase
         .from('connection_requests')
@@ -311,22 +453,16 @@ export async function submitNewConnectionRequest(
       if (reqError) {
         console.warn('[Supabase Insert] connection_requests insert error:', reqError.message);
         
-        // Also attempt insert into customers table as fallback
-        const { error: custError } = await supabase
-          .from('customers')
-          .insert([dbRow]);
-        if (custError) {
-          console.warn('[Supabase Insert] customers insert error:', custError.message);
-        } else {
-          console.log('[Supabase Insert] Successfully inserted into customers table');
-        }
-      } else {
-        console.log('[Supabase Insert] Successfully inserted into connection_requests table');
+        // Fallback to customers table if available
+        await supabase.from('customers').insert([dbRow]);
       }
     } catch (err) {
-      console.warn('[Supabase Insert] Network/fetch error during insert:', err);
+      console.warn('[Supabase Insert] Network error during insert:', err);
     }
   }
+
+  // 3. Broadcast instant update to all other connected devices
+  broadcastRealtimeSync('UPSERT', 'connection_requests', newCustomer);
 
   return newCustomer;
 }
@@ -355,11 +491,9 @@ export async function updateConnectionRequestInSupabase(
     if (updates.connectionType !== undefined) dbUpdates.connection_type = updates.connectionType;
     if (updates.planId !== undefined) {
       dbUpdates.plan_id = updates.planId;
-      dbUpdates.planId = updates.planId;
     }
     if (updates.planName !== undefined) {
       dbUpdates.plan_name = updates.planName;
-      dbUpdates.planName = updates.planName;
     }
     if (updates.planPrice !== undefined) dbUpdates.plan_price = updates.planPrice;
     if (updates.planValidityMonths !== undefined) dbUpdates.plan_validity_months = updates.planValidityMonths;
@@ -367,7 +501,6 @@ export async function updateConnectionRequestInSupabase(
     if (updates.planExpiryDate !== undefined) dbUpdates.plan_expiry_date = updates.planExpiryDate;
     if (updates.outstandingBalance !== undefined) {
       dbUpdates.outstanding_balance = updates.outstandingBalance;
-      dbUpdates.outstandingBalance = updates.outstandingBalance;
     }
     if (updates.stbId !== undefined) dbUpdates.stb_id = updates.stbId;
     if (updates.notes !== undefined) dbUpdates.notes = updates.notes;
@@ -389,6 +522,9 @@ export async function updateConnectionRequestInSupabase(
       console.warn('[Supabase Update] Error updating record in Supabase:', err);
     }
   }
+
+  // Broadcast update to all devices
+  broadcastRealtimeSync('UPSERT', 'connection_requests', updated);
 
   return updated;
 }
@@ -414,4 +550,7 @@ export async function deleteConnectionRequestInSupabase(id: string): Promise<voi
       console.warn('[Supabase Delete] Error deleting record in Supabase:', err);
     }
   }
+
+  // Broadcast delete to all devices
+  broadcastRealtimeSync('DELETE', 'connection_requests', null, id);
 }
