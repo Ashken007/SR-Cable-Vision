@@ -28,11 +28,14 @@ export default function App() {
 
   // Auth & Session State
   const [userRole, setUserRole] = useState<UserRole | null>(() => {
+    const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('payment') : null;
+    if (fromUrl) return 'customer';
     return (localStorage.getItem('srcv_role') as UserRole) || null;
   });
 
   const [currentCustomer, setCurrentCustomer] = useState<Customer | null>(() => {
-    const storedRole = (localStorage.getItem('srcv_role') as UserRole) || null;
+    const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('payment') : null;
+    const storedRole = fromUrl ? 'customer' : ((localStorage.getItem('srcv_role') as UserRole) || null);
     const custId = localStorage.getItem('srcv_customer_id');
     if (storedRole === 'customer') {
       if (custId) {
@@ -40,6 +43,34 @@ export default function App() {
         if (found) return found;
       }
       return Storage.getCustomers()[0] || null;
+    }
+    return null;
+  });
+
+  // Payment Gateway status notification check
+  const [paymentBanner, setPaymentBanner] = useState<{
+    status: 'success' | 'failed';
+    message: string;
+    details?: string;
+  } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const pStatus = params.get('payment');
+    if (pStatus === 'success') {
+      const orderId = params.get('orderId') || '';
+      const trackingId = params.get('trackingId') || '';
+      return {
+        status: 'success',
+        message: 'Payment Successful via CCAvenue Gateway!',
+        details: `Order: ${orderId}${trackingId ? ` • Ref: ${trackingId}` : ''}`,
+      };
+    } else if (pStatus === 'failed') {
+      const reason = params.get('reason') || 'Transaction was declined or cancelled.';
+      return {
+        status: 'failed',
+        message: 'Payment Failed or Cancelled',
+        details: reason,
+      };
     }
     return null;
   });
@@ -155,6 +186,39 @@ export default function App() {
               : 'Settings'
           }
         />
+
+        {/* Payment Gateway Status Banner */}
+        {paymentBanner && (
+          <div
+            className={`mx-3 sm:mx-6 lg:mx-8 mt-4 p-4 rounded-2xl border text-xs flex items-center justify-between shadow-md transition-all ${
+              paymentBanner.status === 'success'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-300'
+            }`}
+          >
+            <div className="flex items-center space-x-3">
+              <span className="text-xl">{paymentBanner.status === 'success' ? '✅' : '⚠️'}</span>
+              <div>
+                <p className="font-extrabold text-sm">{paymentBanner.message}</p>
+                {paymentBanner.details && (
+                  <p className="text-[11px] opacity-80 mt-0.5 font-mono">{paymentBanner.details}</p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentBanner(null);
+                if (typeof window !== 'undefined') {
+                  window.history.replaceState({}, document.title, window.location.pathname);
+                }
+              }}
+              className="px-3 py-1.5 rounded-lg bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 font-bold transition-colors cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Dynamic Workspace Container */}
         <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto pb-16 overflow-x-hidden">

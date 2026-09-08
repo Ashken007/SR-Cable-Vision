@@ -373,22 +373,66 @@ export const PaymentsModulePage: React.FC<PaymentsModulePageProps> = ({ initialF
 
       {/* TAB 3: GATEWAY STATUS */}
       {activeTab === 'gateway' && (
-        <div className="max-w-xl mx-auto bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
-          <div className="flex items-center space-x-3 mb-4">
-            <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
-              <Clock className="w-6 h-6" />
+        <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+          <div className="flex items-center space-x-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="p-3 rounded-2xl bg-sky-500/10 text-sky-500 border border-sky-500/20">
+              <CreditCard className="w-6 h-6" />
             </div>
             <div>
-              <h4 className="font-extrabold text-base text-slate-900 dark:text-white">Payment Gateway Status</h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Online payment processing configuration</p>
+              <h4 className="font-extrabold text-base text-slate-900 dark:text-white">CCAvenue Payment Gateway</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Server-Side Encrypted Payment Architecture (AES-128-CBC)</p>
             </div>
           </div>
 
-          <div className="p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 space-y-2">
-            <h5 className="font-extrabold text-sm">Payment Gateway Integration Pending</h5>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Online payment gateway integration has been disabled or is pending setup. All current subscription renewals and new registrations can be recorded manually via the <strong>+ Manual Collection</strong> tab or collected directly by technicians.
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+              <span className="text-slate-500 block text-[11px] mb-1">Gateway Engine</span>
+              <span className="font-extrabold text-slate-900 dark:text-white text-sm">CCAvenue India</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+              <span className="text-slate-500 block text-[11px] mb-1">Security Standard</span>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400 text-sm flex items-center space-x-1">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>AES-128 + MD5</span>
+              </span>
+            </div>
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+              <span className="text-slate-500 block text-[11px] mb-1">Currency / Region</span>
+              <span className="font-extrabold text-slate-900 dark:text-white text-sm">INR (India)</span>
+            </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs space-y-3">
+            <h5 className="font-extrabold text-slate-900 dark:text-white text-xs uppercase tracking-wider">
+              Integration Endpoints (Configured in CCAvenue Merchant Portal)
+            </h5>
+            <div className="space-y-2 font-mono text-[11px]">
+              <div className="flex flex-col sm:flex-row sm:justify-between py-1.5 border-b border-slate-200 dark:border-slate-700/60">
+                <span className="text-slate-500 font-sans font-medium">Initiation Endpoint:</span>
+                <span className="text-sky-600 dark:text-sky-400">/api/ccavenue/initiate-payment</span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:justify-between py-1.5 border-b border-slate-200 dark:border-slate-700/60">
+                <span className="text-slate-500 font-sans font-medium">Redirect / Return URL:</span>
+                <span className="text-emerald-600 dark:text-emerald-400">/api/ccavenue/handle-response</span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:justify-between py-1.5">
+                <span className="text-slate-500 font-sans font-medium">Dynamic Event Webhook (S2S):</span>
+                <span className="text-amber-600 dark:text-amber-400">/api/ccavenue/webhook</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-xs text-slate-600 dark:text-slate-300 space-y-2">
+            <p className="font-bold text-sky-700 dark:text-sky-400">Server Environment Configuration:</p>
+            <p className="text-[11px] leading-relaxed">
+              In your Vercel or hosting dashboard, ensure the following environment variables are set from your CCAvenue Merchant Portal (under Settings &gt; API Keys):
             </p>
+            <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-950/70 font-mono text-[11px] text-slate-800 dark:text-slate-200 space-y-1">
+              <div>CCAVENUE_MERCHANT_ID=******</div>
+              <div>CCAVENUE_ACCESS_CODE=******</div>
+              <div>CCAVENUE_WORKING_KEY=******</div>
+              <div>CCAVENUE_MODE=production</div>
+            </div>
           </div>
         </div>
       )}

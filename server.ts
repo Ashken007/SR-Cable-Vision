@@ -1,13 +1,22 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
+import {
+  initiatePaymentHandler,
+  handleResponseHandler,
+  webhookHandler,
+  getOrderStatusHandler,
+  getCCAvenueConfig,
+} from './src/server/ccavenue';
 
 const app = express();
 const PORT = 3000;
 const server = http.createServer(app);
 
 app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // In-Memory simulated OTP cache for server endpoints
 const otpStore = new Map<string, { otp: string; expiresAt: number }>();
@@ -15,6 +24,28 @@ const otpStore = new Map<string, { otp: string; expiresAt: number }>();
 // API Routes
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'SR Cable Vision Backend Engine', timestamp: new Date().toISOString() });
+});
+
+// CCAvenue Payment Gateway Endpoints (Server-Side Only)
+app.post('/api/ccavenue/initiate-payment', initiatePaymentHandler);
+app.post('/api/ccavenue/handle-response', handleResponseHandler);
+app.post('/api/ccavenue/webhook', webhookHandler);
+app.get('/api/ccavenue/order-status/:orderId', getOrderStatusHandler);
+app.get('/api/ccavenue/config-status', (req, res) => {
+  const config = getCCAvenueConfig(req);
+  res.json({
+    status: 'ok',
+    isConfigured: Boolean(config.merchantId && config.accessCode && config.workingKey),
+    merchantIdConfigured: Boolean(config.merchantId),
+    accessCodeConfigured: Boolean(config.accessCode),
+    workingKeyConfigured: Boolean(config.workingKey),
+    mode: config.mode,
+    endpoints: {
+      initiate: '/api/ccavenue/initiate-payment',
+      response: '/api/ccavenue/handle-response',
+      webhook: '/api/ccavenue/webhook',
+    },
+  });
 });
 
 // Auth OTP Request

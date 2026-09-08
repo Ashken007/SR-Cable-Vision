@@ -1,6 +1,6 @@
 {
   "name": "SR Cable Vision",
-  "description": "Cable TV Management Web Application for SR Cable Vision featuring Admin & Customer Portals, Plans, Billing, Razorpay Integration, Complaints Management, and Reports",
+  "description": "Cable TV Management Web Application for SR Cable Vision featuring Admin & Customer Portals, Plans, Billing, CCAvenue Payment Gateway Integration, Complaints Management, and Reports",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
