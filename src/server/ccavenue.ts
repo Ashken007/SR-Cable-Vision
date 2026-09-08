@@ -282,7 +282,16 @@ export async function initiatePaymentHandler(req: Request, res: Response) {
   try {
     const config = getCCAvenueConfig(req);
 
-    const { customerId, planId, billingDetails } = req.body;
+    let parsedBody = req.body;
+    if (typeof parsedBody === 'string') {
+      try {
+        parsedBody = JSON.parse(parsedBody);
+      } catch {
+        // Ignored
+      }
+    }
+
+    const { customerId, planId, billingDetails } = parsedBody || {};
 
     if (!planId) {
       return res.status(400).json({ success: false, error: 'Missing planId' });
@@ -395,7 +404,14 @@ export async function handleResponseHandler(req: Request, res: Response) {
     const config = getCCAvenueConfig(req);
 
     // CCAvenue POSTs encResp in application/x-www-form-urlencoded
-    const encResp = req.body?.encResp;
+    let encResp = req.body?.encResp;
+    if (!encResp && typeof req.body === 'string') {
+      const urlParams = new URLSearchParams(req.body);
+      encResp = urlParams.get('encResp') || undefined;
+    }
+    if (!encResp && req.query?.encResp) {
+      encResp = req.query.encResp as string;
+    }
 
     if (!encResp) {
       return res.status(400).send(renderResponsePage({

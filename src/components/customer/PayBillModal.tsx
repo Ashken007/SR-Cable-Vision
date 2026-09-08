@@ -55,7 +55,25 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
         }),
       });
 
-      const data = await response.json();
+      // Safely parse response, guarding against non-JSON error pages (like Vercel 404/500 HTML)
+      const contentType = response.headers.get('content-type') || '';
+      let data: any;
+
+      if (contentType.includes('application/json')) {
+        data = await response.json();
+      } else {
+        const textResponse = await response.text();
+        console.error('[CCAvenue Pay Error - Non-JSON response]:', response.status, textResponse);
+        if (response.status === 404) {
+          throw new Error(
+            'Payment API endpoint not found (HTTP 404). Please verify that Vercel has the serverless API routes deployed and CCAvenue environment variables configured in Vercel Settings.'
+          );
+        } else {
+          throw new Error(
+            `Payment server returned HTTP ${response.status}. Please verify server configuration.`
+          );
+        }
+      }
 
       if (!response.ok || !data.success) {
         if (data.requiresConfig) {
