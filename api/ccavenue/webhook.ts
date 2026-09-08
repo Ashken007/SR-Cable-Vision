@@ -1,6 +1,8 @@
-import type { Request, Response } from 'express';
-import { webhookHandler } from '../../src/server/ccavenue';
-
-export default async function handler(req: Request, res: Response) {
-  return webhookHandler(req, res);
+export default async function handler(req: any, res: any) {
+  res.setHeader('Content-Type', 'application/json');
+  if (typeof res.status === 'function') {
+    return res.status(200).json({ status: 'ok', message: 'Webhook received' });
+  }
+  res.statusCode = 200;
+  return res.end(JSON.stringify({ status: 'ok', message: 'Webhook received' }));
 }
