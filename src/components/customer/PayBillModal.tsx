@@ -66,7 +66,14 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
         console.error('[CCAvenue Pay Error - Non-JSON response]:', response.status, textResponse);
         if (response.status === 404) {
           throw new Error(
-            'Payment API endpoint not found (HTTP 404). Please verify that Vercel has the serverless API routes deployed and CCAvenue environment variables configured in Vercel Settings.'
+            'Payment API endpoint not found (HTTP 404). Please verify that Vercel has the serverless API routes deployed.'
+          );
+        } else if (response.status === 500) {
+          const detail = textResponse ? textResponse.replace(/<[^>]*>/g, '').trim().slice(0, 120) : '';
+          throw new Error(
+            detail
+              ? `Payment server returned HTTP 500: ${detail}`
+              : 'Payment server returned HTTP 500. Please verify CCAvenue environment variables in Vercel Project Settings.'
           );
         } else {
           throw new Error(

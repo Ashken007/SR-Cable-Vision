@@ -1,9 +1,9 @@
 import type { Request, Response } from 'express';
-import { getCCAvenueConfig } from '../../src/server/ccavenue';
+import { getCCAvenueConfig, sendJsonResponse } from '../_ccavenueCore';
 
-export default async function handler(req: Request, res: Response) {
+export default function handler(req: Request, res: Response) {
   const config = getCCAvenueConfig(req);
-  return res.json({
+  return sendJsonResponse(res, 200, {
     status: 'ok',
     isConfigured: Boolean(config.merchantId && config.accessCode && config.workingKey),
     merchantIdConfigured: Boolean(config.merchantId),
@@ -13,7 +13,6 @@ export default async function handler(req: Request, res: Response) {
     endpoints: {
       initiate: '/api/ccavenue/initiate-payment',
       response: '/api/ccavenue/handle-response',
-      webhook: '/api/ccavenue/webhook',
     },
   });
 }

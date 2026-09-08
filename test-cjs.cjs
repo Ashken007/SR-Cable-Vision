@@ -1,0 +1,1 @@
+const { supabase } = require("./dist/server.cjs"); console.log("CJS Supabase:", !!supabase);
