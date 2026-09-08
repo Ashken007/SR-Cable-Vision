@@ -32,9 +32,9 @@ const PLAN_CATALOG: Record<string, { id: string; name: string; price: number }> 
 };
 
 function getCCAvenueConfig(req?: any) {
-  const merchantId = process.env.CCAVENUE_MERCHANT_ID || '';
-  const accessCode = process.env.CCAVENUE_ACCESS_CODE || '';
-  const workingKey = process.env.CCAVENUE_WORKING_KEY || '';
+  const merchantId = process.env.CCAVENUE_MERCHANT_ID || '4471121';
+  const accessCode = process.env.CCAVENUE_ACCESS_CODE || 'AVUH96NI38AH62HUHA';
+  const workingKey = process.env.CCAVENUE_WORKING_KEY || '6B2FC333307A6E23BB5C25D9481F3FB1';
   const mode = process.env.CCAVENUE_MODE === 'test' ? 'test' : 'production';
 
   const gatewayUrl = mode === 'test'
