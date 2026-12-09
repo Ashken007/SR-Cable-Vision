@@ -2,6 +2,11 @@
 
 A web-based subscriber and service management portal for SR Cable Vision. The application brings customer account management, subscription plans, billing, complaints, renewals, and administration into one interface.
 
+## Live Demo
+
+- **Vercel Demo:** [https://sr-cable-vision.vercel.app/](https://sr-cable-vision.vercel.app/)
+- **Official Live Website:** [https://www.srcablevision.in/](https://www.srcablevision.in/)
+
 ## Features
 
 ### Customer portal
@@ -86,7 +91,7 @@ git clone https://github.com/Ashken007/SR-Cable-Vision.git
 cd SR-Cable-Vision
 ```
 
-### 2. Install dependencies
+### 2. Install Dependencies
 
 Using npm:
 
@@ -100,7 +105,7 @@ Or using Bun:
 bun install
 ```
 
-### 3. Configure environment variables
+### 3. Configure Environment Variables
 
 Create a `.env` file in the project root using `.env.example` as a reference.
 
@@ -126,7 +131,7 @@ Set the application/admin details and any other keys required by the features yo
 
 If you are using the Supabase database setup provided in this repository, review and run `supabase-ccavenue-setup.sql` in the Supabase SQL Editor.
 
-### 4. Start the development server
+### 4. Start the Development Server
 
 ```bash
 npm run dev
@@ -144,7 +149,7 @@ Health endpoint:
 http://localhost:3000/api/health
 ```
 
-### 5. Build for production
+### 5. Build for Production
 
 ```bash
 npm run build
